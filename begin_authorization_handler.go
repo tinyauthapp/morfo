@@ -1,0 +1,340 @@
+package morfo
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+var (
+	errRequestJWTEmpty = errors.New("request jwt is empty")
+)
+
+type AuthorizeRequest struct {
+	Scope               string
+	ResponseType        string
+	ClientID            string
+	RedirectURI         string
+	State               string
+	Nonce               string
+	CodeChallenge       string
+	CodeChallengeMethod string
+	Prompt              string
+	MaxAge              string
+}
+
+type AuthorizeScreenHandlerParams struct {
+	Ticket string
+	Scopes []Scope
+	Name   string
+	Prompt Prompt
+}
+
+func (morfo *Morfo) BeginAuthorization(w http.ResponseWriter, r *http.Request) {
+	req, err := resolveAuthorizeRequest(r)
+
+	if err != nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Failed to resolve authorize request",
+			public: &LocalError{
+				Description: "The authorization request is invalid.",
+				Status:      http.StatusBadRequest,
+			},
+		})
+		return
+	}
+
+	client, ok := morfo.clients[req.ClientID]
+
+	if !ok {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("client not found"),
+			message: "Client not found",
+			public: &LocalError{
+				Description: "The requested client could not be found.",
+				Status:      http.StatusBadRequest,
+			},
+		})
+		return
+	}
+
+	err = morfo.validateAuthorizeParams(req)
+
+	if err != nil {
+		if !errors.Is(err, ErrorInvalidRequestURI) {
+			morfo.authorizeError(w, r, authorizeErrorParams{
+				err:     err,
+				message: "Invalid request parameters",
+				callback: &authorizeErrorCallbackParams{
+					url:         req.RedirectURI,
+					err:         err,
+					description: "Invalid request parameters",
+					state:       req.State,
+				},
+			})
+			return
+		}
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Redirect URI not trusted",
+			public: &LocalError{
+				Description: "The provided redirect URI is not trusted",
+				Status:      http.StatusBadRequest,
+			},
+		})
+		return
+	}
+
+	prompts := morfo.parsePrompt(req.Prompt)
+
+	if slices.Contains(prompts, PromptNone) && len(prompts) > 1 {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("prompt contains more than one prompt"),
+			message: "Invalid prompt",
+			callback: &authorizeErrorCallbackParams{
+				url:         req.RedirectURI,
+				err:         ErrorInvalidRequest,
+				description: "Invalid request parameters",
+				state:       req.State,
+			},
+		})
+		return
+	}
+
+	user, err := morfo.providers.User.Provide(r)
+
+	if err != nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Failed to resolve user",
+			callback: &authorizeErrorCallbackParams{
+				url:         req.RedirectURI,
+				err:         ErrorServerError,
+				description: "Failed to resolve user",
+				state:       req.State,
+			},
+		})
+		return
+	}
+
+	if !user.Authenticated && slices.Contains(prompts, PromptNone) {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("user is not logged in"),
+			message: "Cannot use prompt none on non-logged in user",
+			callback: &authorizeErrorCallbackParams{
+				url:         req.RedirectURI,
+				err:         ErrorLoginRequired,
+				description: "Login is required",
+				state:       req.State,
+			},
+		})
+		return
+	}
+
+	ticket, err := morfo.createAuthorizeTicket(req)
+
+	if err != nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Failed to create authorize ticket",
+			callback: &authorizeErrorCallbackParams{
+				url:         req.RedirectURI,
+				err:         ErrorServerError,
+				description: "Could not create a ticket to authorize you",
+				state:       req.State,
+			},
+		})
+		return
+	}
+
+	values := AuthorizeScreenHandlerParams{
+		Ticket: ticket,
+		Scopes: morfo.parseScope(req.Scope),
+		Name:   client.Name,
+	}
+
+	if len(prompts) > 0 {
+		values.Prompt = prompts[0]
+	}
+
+	if req.MaxAge != "" {
+		maxAge, err := strconv.Atoi(req.MaxAge)
+
+		if err != nil {
+			morfo.authorizeError(w, r, authorizeErrorParams{
+				err:     err,
+				message: "Invalid max age",
+				callback: &authorizeErrorCallbackParams{
+					url:         req.RedirectURI,
+					err:         ErrorInvalidRequest,
+					description: "Invalid request parameters",
+					state:       req.State,
+				},
+			})
+			return
+		}
+
+		if user.Authenticated {
+			if user.AuthTime == nil {
+				morfo.authorizeError(w, r, authorizeErrorParams{
+					err:     errors.New("no auth time"),
+					message: "User is authenticated without auth time",
+					callback: &authorizeErrorCallbackParams{
+						url:         req.RedirectURI,
+						err:         ErrorLoginRequired,
+						description: "Could not authenticate user",
+						state:       req.State,
+					},
+				})
+				return
+			}
+
+			if user.AuthTime.Add(time.Duration(maxAge) * time.Second).Before(time.Now()) {
+				values.Prompt = PromptLogin
+			}
+		}
+	}
+
+	morfo.handlers.Authorize.Handle(w, r, values)
+}
+
+func resolveAuthorizeRequest(r *http.Request) (AuthorizeRequest, error) {
+	requestJWT, err := resolveAuthorizeRequestJWT(r)
+
+	if err == nil {
+		return requestJWT, nil
+	}
+
+	if !errors.Is(err, errRequestJWTEmpty) {
+		return AuthorizeRequest{}, err
+	}
+
+	return resolveAuthorizeRequestJWT(r)
+}
+
+// TODO: support signed request JWT
+func resolveAuthorizeRequestJWT(r *http.Request) (AuthorizeRequest, error) {
+	raw := r.URL.Query().Get("request")
+
+	if raw == "" && r.Method == http.MethodPost {
+		raw = r.PostForm.Get("request")
+	}
+
+	if raw == "" {
+		return AuthorizeRequest{}, errRequestJWTEmpty
+	}
+
+	var claims jwt.MapClaims
+
+	token, _, err := jwt.NewParser().ParseUnverified(raw, &claims)
+	if err != nil {
+		return AuthorizeRequest{}, fmt.Errorf("failed to parse authorize request jwt: %w", err)
+	}
+
+	alg, ok := token.Header["alg"].(string)
+
+	if !ok || alg != "none" || string(token.Signature) != "" {
+		return AuthorizeRequest{}, fmt.Errorf("only unsigned jwts are supported for authorize requests")
+	}
+
+	get := func(k string) string {
+		v, _ := claims[k].(string)
+		return v
+	}
+
+	return AuthorizeRequest{
+		Scope:               get("scope"),
+		ResponseType:        get("response_type"),
+		ClientID:            get("client_id"),
+		RedirectURI:         get("redirect_uri"),
+		State:               get("state"),
+		Nonce:               get("nonce"),
+		CodeChallenge:       get("code_challenge"),
+		CodeChallengeMethod: get("code_challenge_method"),
+		Prompt:              get("prompt"),
+	}, nil
+}
+
+func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
+	if r.Method == http.MethodPost {
+		return AuthorizeRequest{
+			Scope:               r.Form.Get("scope"),
+			ResponseType:        r.Form.Get("response_type"),
+			ClientID:            r.Form.Get("client_id"),
+			RedirectURI:         r.Form.Get("redirect_uri"),
+			State:               r.Form.Get("state"),
+			Nonce:               r.Form.Get("nonce"),
+			CodeChallenge:       r.Form.Get("code_challenge"),
+			CodeChallengeMethod: r.Form.Get("code_challenge_method"),
+			Prompt:              r.Form.Get("prompt"),
+		}, nil
+	}
+
+	return AuthorizeRequest{
+		Scope:               r.URL.Query().Get("scope"),
+		ResponseType:        r.URL.Query().Get("response_type"),
+		ClientID:            r.URL.Query().Get("client_id"),
+		RedirectURI:         r.URL.Query().Get("redirect_uri"),
+		State:               r.URL.Query().Get("state"),
+		Nonce:               r.URL.Query().Get("nonce"),
+		CodeChallenge:       r.URL.Query().Get("code_challenge"),
+		CodeChallengeMethod: r.URL.Query().Get("code_challenge_method"),
+		Prompt:              r.URL.Query().Get("prompt"),
+	}, nil
+}
+
+func (morfo *Morfo) validateAuthorizeParams(req AuthorizeRequest) error {
+	client, ok := morfo.clients[req.ClientID]
+	if !ok {
+		return ErrorAccessDenied
+	}
+
+	if !slices.Contains(client.TrustedRedirectURIs, req.RedirectURI) {
+		return ErrorInvalidRequestURI
+	}
+
+	scopes := morfo.parseScope(req.Scope)
+	if len(scopes) == 0 {
+		return ErrorInvalidScope
+	}
+
+	// Response type
+	if !slices.Contains(morfo.responseTypes, ResponseType(req.ResponseType)) {
+		return ErrorUnsupportedResponseType
+	}
+
+	// PKCE code challenge method if set
+	if req.CodeChallenge != "" && req.CodeChallengeMethod != "" {
+		if req.CodeChallengeMethod != "S256" && req.CodeChallengeMethod != "plain" {
+			return ErrorInvalidRequest
+		}
+	}
+
+	return nil
+}
+
+func (morfo *Morfo) parsePrompt(raw string) []Prompt {
+	return dedup[Prompt](raw, " ", func(p Prompt) bool {
+		if !slices.Contains(morfo.prompts, p) {
+			morfo.log.Warn("Requested prompt is not supported", "prompt", p)
+			return false
+		}
+		return true
+	})
+}
+
+func (morfo *Morfo) parseScope(raw string) []Scope {
+	return dedup[Scope](raw, " ", func(p Scope) bool {
+		if !slices.Contains(morfo.scopes, p) {
+			morfo.log.Warn("Requested scope is not supported", "scope", p)
+			return false
+		}
+		return true
+	})
+}

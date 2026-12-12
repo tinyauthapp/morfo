@@ -1,0 +1,256 @@
+package morfo
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"time"
+)
+
+type Scope string
+
+const (
+	ScopeOpenID  Scope = "openid"
+	ScopeProfile Scope = "profile"
+	ScopeEmail   Scope = "email"
+	ScopePhone   Scope = "phone"
+	ScopeAddress Scope = "address"
+	ScopeGroups  Scope = "groups"
+)
+
+func (s Scope) String() string {
+	return string(s)
+}
+
+type ResponseType string
+
+const (
+	ResponseTypeCode ResponseType = "code"
+)
+
+func (r ResponseType) String() string {
+	return string(r)
+}
+
+type GrantType string
+
+const (
+	GrantTypeAuthorizationCode GrantType = "authorization_code"
+	GrantTypeRefreshToken      GrantType = "refresh_token"
+)
+
+func (r GrantType) String() string {
+	return string(r)
+}
+
+type Prompt string
+
+const (
+	PromptLogin Prompt = "login"
+	PromptNone  Prompt = "none"
+)
+
+func (p Prompt) String() string {
+	switch p {
+	case PromptLogin:
+		return "login"
+	case PromptNone:
+		return "none"
+	default:
+		return "login"
+	}
+}
+
+// UserInformation is the user context used by the IdP to perform the authorization
+type UserInformation struct {
+	// Authenticated tells the IdP if it should allow the none prompt
+	Authenticated bool
+	// AuthTime tells the IdP when the user-logged in
+	AuthTime *time.Time
+}
+
+// Handler is the generic interface the consumers implement to handle different
+// kind of non-spec responses
+type Handler[T any] interface {
+	Handle(w http.ResponseWriter, r *http.Request, val T)
+}
+
+// Handlers defines different handlers required by Morfo
+type Handlers struct {
+	// Error handles a non-spec error
+	Error Handler[LocalError]
+	// Authorize redirects to the authorize/consnet screen
+	Authorize Handler[AuthorizeScreenHandlerParams]
+}
+
+// Provider is the generic interface the consumers implement to provider
+// data to the IdP on each request
+type Provider[T any] interface {
+	Provide(r *http.Request) (T, error)
+}
+
+type Providers struct {
+	User Provider[UserInformation]
+}
+
+// Cache provides the IdP with a cache-store
+// Could be Redis, a go map or whatever
+type Cache interface {
+	Store(key string, value any, ttl time.Duration) error
+	Load(key string) (any, error)
+}
+
+// Options configure Morfo
+type Options struct {
+	// Issuer is the IdP issuer URL, must be HTTPS
+	Issuer string
+	// Logger is a slog-compatible logger, see Logger
+	Logger Logger
+
+	// Clients are the allowed Morfo clients
+	Clients []Client
+
+	// Scopes are the scopes Morfo should allow, empty allows all
+	Scopes []Scope
+	// ResponseTypes are the response types Morfo should allow, empty allows all
+	ResponseTypes []ResponseType
+	// GrantTypes are the response types Morfo should allow, empty allows all
+	GrantTypes []GrantType
+	// Prompts are the supported prompts
+	Prompts []Prompt
+
+	// Handlers handle custom non-spec responses
+	Handlers Handlers
+	// Providers provide data on each request to the IdP
+	Providers Providers
+
+	// Cache provides the IdP with a cache
+	Cache Cache
+}
+
+func (o *Options) validate() error {
+	// Validate issuer URL
+	if o.Issuer == "" {
+		return errors.New("issuer is required")
+	}
+
+	u, err := url.Parse(o.Issuer)
+
+	if err != nil {
+		return fmt.Errorf("issuer is invalid: %w", err)
+	}
+
+	if u.Host == "" {
+		return errors.New("issuer host is required")
+	}
+
+	if u.Scheme != "https" {
+		return errors.New("issuer must use https")
+	}
+
+	// Validate logger
+	if o.Logger == nil {
+		o.Logger = newEmptyLogger()
+	}
+
+	// Validate clients
+	for i, client := range o.Clients {
+		err = client.validate()
+		if err != nil {
+			return fmt.Errorf("client %d: %w", i, err)
+		}
+		if client.TrustedRedirectURIs == nil {
+			o.Logger.Warnf("Client with ID %s has no trusted redirect URIs", client.ClientID)
+		}
+	}
+
+	// Validate scopes
+	if len(o.Scopes) == 0 {
+		o.Scopes = append(o.Scopes, ScopeOpenID, ScopeProfile, ScopeEmail, ScopePhone, ScopeAddress, ScopeGroups)
+	}
+
+	// Validate response types
+	if len(o.ResponseTypes) == 0 {
+		o.ResponseTypes = append(o.ResponseTypes, ResponseTypeCode)
+	}
+
+	// Validate grant types
+	if len(o.GrantTypes) == 0 {
+		o.GrantTypes = append(o.GrantTypes, GrantTypeAuthorizationCode, GrantTypeRefreshToken)
+	}
+
+	// Validate prompts
+	if len(o.Prompts) == 0 {
+		o.Prompts = append(o.Prompts, PromptLogin, PromptNone)
+	}
+
+	// Ensure we have required providers
+	if o.Providers.User == nil {
+		return errors.New("user provider is required")
+	}
+
+	// Ensure we have a cache store
+	if o.Cache == nil {
+		return errors.New("cache is required")
+	}
+
+	// Ensure we have required handlers
+	if o.Handlers.Error == nil {
+		return errors.New("handlers is required")
+	}
+
+	if o.Handlers.Authorize == nil {
+		return errors.New("handlers is required")
+	}
+
+	return nil
+}
+
+// Morfo holds the IdP state
+type Morfo struct {
+	issuer *url.URL
+	log    Logger
+
+	clients map[string]Client
+
+	scopes        []Scope
+	responseTypes []ResponseType
+	grantTypes    []GrantType
+	prompts       []Prompt
+
+	handlers  Handlers
+	providers Providers
+
+	cache Cache
+}
+
+// New creates a new Morfo IdP
+func New(opts Options) (*Morfo, error) {
+	err := opts.validate()
+	if err != nil {
+		return nil, err
+	}
+
+	u, err := url.Parse(opts.Issuer)
+	if err != nil {
+		return nil, fmt.Errorf("issuer is invalid: %w", err)
+	}
+
+	return &Morfo{
+		log:    opts.Logger,
+		issuer: u,
+
+		clients: createClientsMap(opts.Clients),
+
+		scopes:        opts.Scopes,
+		responseTypes: opts.ResponseTypes,
+		grantTypes:    opts.GrantTypes,
+		prompts:       opts.Prompts,
+
+		handlers:  opts.Handlers,
+		providers: opts.Providers,
+
+		cache: opts.Cache,
+	}, nil
+}
