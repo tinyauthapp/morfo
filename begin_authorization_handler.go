@@ -215,7 +215,7 @@ func resolveAuthorizeRequest(r *http.Request) (AuthorizeRequest, error) {
 		return AuthorizeRequest{}, err
 	}
 
-	return resolveAuthorizeRequestJWT(r)
+	return resolveAuthorizeParams(r)
 }
 
 // TODO: support signed request JWT
@@ -258,11 +258,17 @@ func resolveAuthorizeRequestJWT(r *http.Request) (AuthorizeRequest, error) {
 		CodeChallenge:       get("code_challenge"),
 		CodeChallengeMethod: get("code_challenge_method"),
 		Prompt:              get("prompt"),
+		MaxAge:              get("max_age"),
 	}, nil
 }
 
 func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
 	if r.Method == http.MethodPost {
+		err := r.ParseForm()
+		if err != nil {
+			return AuthorizeRequest{}, fmt.Errorf("failed to parse form: %w", err)
+		}
+
 		return AuthorizeRequest{
 			Scope:               r.Form.Get("scope"),
 			ResponseType:        r.Form.Get("response_type"),
@@ -273,6 +279,7 @@ func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
 			CodeChallenge:       r.Form.Get("code_challenge"),
 			CodeChallengeMethod: r.Form.Get("code_challenge_method"),
 			Prompt:              r.Form.Get("prompt"),
+			MaxAge:              r.Form.Get("max_age"),
 		}, nil
 	}
 
@@ -286,6 +293,7 @@ func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
 		CodeChallenge:       r.URL.Query().Get("code_challenge"),
 		CodeChallengeMethod: r.URL.Query().Get("code_challenge_method"),
 		Prompt:              r.URL.Query().Get("prompt"),
+		MaxAge:              r.URL.Query().Get("max_age"),
 	}, nil
 }
 
