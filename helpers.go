@@ -1,6 +1,8 @@
 package morfo
 
 import (
+	"encoding/json/v2"
+	"net/http"
 	"strings"
 )
 
@@ -22,4 +24,17 @@ func dedup[T ~string](raw string, sep string, val func(p T) bool) []T {
 	}
 
 	return ar
+}
+
+func renderJSON(w http.ResponseWriter, status int, value any) {
+	bytes, err := json.Marshal(value)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	w.Write(bytes)
 }

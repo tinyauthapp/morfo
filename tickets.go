@@ -1,6 +1,7 @@
 package morfo
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
@@ -14,4 +15,18 @@ func (morfo *Morfo) createAuthorizeTicket(req AuthorizeRequest) (string, error) 
 	}
 
 	return ticket, nil
+}
+
+func (morfo *Morfo) getAuthorizeRequest(ticket string) (AuthorizeRequest, error) {
+	entry, err := morfo.cache.Load(ticket)
+	if err != nil {
+		return AuthorizeRequest{}, fmt.Errorf("error getting ticket from cache: %v", err)
+	}
+
+	req, ok := entry.(AuthorizeRequest)
+	if !ok {
+		return AuthorizeRequest{}, errors.New("error getting authorize request from cache")
+	}
+
+	return req, nil
 }

@@ -1,6 +1,7 @@
 package morfo
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -68,6 +69,8 @@ type UserInformation struct {
 	Authenticated bool
 	// AuthTime tells the IdP when the user-logged in
 	AuthTime *time.Time
+	// UserID is a unique identifier for the authenticated user
+	UserID string
 }
 
 // Handler is the generic interface the consumers implement to handle different
@@ -101,6 +104,11 @@ type Cache interface {
 	Load(key string) (any, error)
 }
 
+// Storage is the persistent storage used by the IdP
+type Storage interface {
+	GetConsent(ctx context.Context, clientID, userID string) (ConsentEntry, error)
+}
+
 // Options configure Morfo
 type Options struct {
 	// Issuer is the IdP issuer URL, must be HTTPS
@@ -127,6 +135,9 @@ type Options struct {
 
 	// Cache provides the IdP with a cache
 	Cache Cache
+
+	// Storage provides the IdP with persistent storage
+	Storage Storage
 }
 
 func (o *Options) validate() error {
@@ -204,6 +215,11 @@ func (o *Options) validate() error {
 		return errors.New("handlers is required")
 	}
 
+	// Ensure we have storage
+	if o.Storage == nil {
+		return errors.New("storage is required")
+	}
+
 	return nil
 }
 
@@ -222,7 +238,8 @@ type Morfo struct {
 	handlers  Handlers
 	providers Providers
 
-	cache Cache
+	cache   Cache
+	storage Storage
 }
 
 // New creates a new Morfo IdP
@@ -251,6 +268,7 @@ func New(opts Options) (*Morfo, error) {
 		handlers:  opts.Handlers,
 		providers: opts.Providers,
 
-		cache: opts.Cache,
+		cache:   opts.Cache,
+		storage: opts.Storage,
 	}, nil
 }
