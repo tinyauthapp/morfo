@@ -18,3 +18,19 @@ func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInf
 	}
 	return entry, nil
 }
+
+func (morfo *Morfo) deleteSession(r *http.Request, sub string) error {
+	err := morfo.storage.DeleteSession(r.Context(), sub)
+	if err != nil {
+		return fmt.Errorf("failed to delete session: %w", err)
+	}
+	return nil
+}
+
+func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInformation, req AuthorizeRequest) error {
+	err := morfo.storage.UpsertContext(r.Context(), client.ClientID, user.UserID, req.Scope)
+	if err != nil {
+		return fmt.Errorf("failed to upsert context: %w", err)
+	}
+	return nil
+}
