@@ -11,6 +11,18 @@ type ConsentEntry struct {
 	CreatedAt time.Time
 }
 
+type Session struct {
+	Subject            string
+	AccessTokenHash    string
+	RefreshTokenHash   string
+	AccessTokenExpiry  time.Time
+	RefreshTokenExpiry time.Time
+	Scope              []Scope
+	ClientID           string
+	Nonce              string
+	UserInfo           UserInfoResponse
+}
+
 func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInformation) (ConsentEntry, error) {
 	entry, err := morfo.storage.GetConsent(r.Context(), client.ClientID, user.UserID)
 	if err != nil {
@@ -31,6 +43,39 @@ func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInfor
 	err := morfo.storage.UpsertContext(r.Context(), client.ClientID, user.UserID, req.Scope)
 	if err != nil {
 		return fmt.Errorf("failed to upsert context: %w", err)
+	}
+	return nil
+}
+
+func (morfo *Morfo) createSession(r *http.Request, params Session) error {
+	_, err := morfo.storage.CreateSession(r.Context(), params)
+	if err != nil {
+		return fmt.Errorf("failed to create session: %w", err)
+	}
+	return nil
+}
+
+func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken string, clientID string) (Session, error) {
+	entry, err := morfo.storage.GetSessionByRefreshToken(r.Context(), sha256(refreshToken))
+	if err != nil {
+		return Session{}, fmt.Errorf("failed to get session by refresh token: %w", err)
+	}
+
+	if time.Now().After(entry.AccessTokenExpiry) {
+		return Session{}, ErrorInvalidGrant
+	}
+
+	if entry.ClientID != clientID {
+		return Session{}, ErrorInvalidClient
+	}
+
+	return entry, nil
+}
+
+func (morfo *Morfo) updateSession(r *http.Request, params Session) error {
+	err := morfo.storage.UpdateSession(r.Context(), params)
+	if err != nil {
+		return fmt.Errorf("failed to update session: %w", err)
 	}
 	return nil
 }

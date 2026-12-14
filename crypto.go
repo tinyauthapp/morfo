@@ -4,9 +4,9 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	cryptoHash256 "crypto/sha256"
+	"crypto/subtle"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -23,7 +23,7 @@ func cryptoRandString(length int) string {
 func sha256(token string) string {
 	hasher := cryptoHash256.New()
 	hasher.Write([]byte(token))
-	return hex.EncodeToString(hasher.Sum(nil))
+	return base64.URLEncoding.EncodeToString(hasher.Sum(nil))
 }
 
 func parsePrivateKey(key []byte) (*rsa.PrivateKey, error) {
@@ -185,4 +185,11 @@ func setupKeys(privateMeta CryptoKey, publicMeta CryptoKey) (*rsa.PrivateKey, *r
 	}
 
 	return private, public, nil
+}
+
+func validatePKCE(codeChallenge string, codeVerifier string) bool {
+	if codeChallenge == "" {
+		return true
+	}
+	return subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(sha256(codeVerifier))) == 1
 }

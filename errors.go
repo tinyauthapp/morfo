@@ -16,6 +16,9 @@ const (
 	ErrorLoginRequired           OIDCError = "login_required"
 	ErrorServerError             OIDCError = "server_error"
 	ErrorAccessDenied            OIDCError = "access_denied"
+	ErrorUnsupportedGrantType    OIDCError = "unsupported_grant_type"
+	ErrorInvalidClient           OIDCError = "invalid_client"
+	ErrorInvalidGrant            OIDCError = "invalid_grant"
 )
 
 func (e OIDCError) Error() string {

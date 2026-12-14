@@ -10,6 +10,16 @@ import (
 	"time"
 )
 
+type CacheError string
+
+const (
+	CacheErrorNotFound CacheError = "not_found"
+)
+
+func (e CacheError) Error() string {
+	return string(e)
+}
+
 type Scope string
 
 const (
@@ -78,6 +88,8 @@ type UserInformation struct {
 	AuthTime *time.Time
 	// UserID is a unique identifier for the authenticated user
 	UserID string
+	// Claims are all of the user information used in the OIDC responses, they can be empty
+	Claims UserInfoClaims
 }
 
 // Handler is the generic interface the consumers implement to handle different
@@ -121,6 +133,7 @@ type Helpers struct {
 type Cache interface {
 	Store(key string, value any, ttl time.Duration) error
 	Load(key string) (any, error)
+	Consume(key string) (any, error)
 	Delete(key string) error
 }
 
@@ -129,6 +142,9 @@ type Storage interface {
 	GetConsent(ctx context.Context, clientID, userID string) (ConsentEntry, error)
 	UpsertContext(ctx context.Context, clientID, userID, scope string) error
 	DeleteSession(ctx context.Context, sub string) error
+	CreateSession(ctx context.Context, session Session) (Session, error)
+	GetSessionByRefreshToken(ctx context.Context, refreshToken string) (Session, error)
+	UpdateSession(ctx context.Context, session Session) error
 }
 
 // Options configure Morfo
@@ -141,6 +157,8 @@ type Options struct {
 	PrivateKey CryptoKey
 	// PublicKey is the public key for the IdP
 	PublicKey CryptoKey
+	// TokenExpiry defines the expiry for the ID and access tokens
+	TokenExpiry time.Duration
 
 	// Clients are the allowed Morfo clients
 	Clients []Client

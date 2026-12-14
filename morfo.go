@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"time"
 )
 
 // Morfo holds the IdP state
 type Morfo struct {
-	issuer     *url.URL
-	log        *slog.Logger
-	publicKey  *rsa.PublicKey
-	privateKey *rsa.PrivateKey
+	issuer      *url.URL
+	log         *slog.Logger
+	publicKey   *rsa.PublicKey
+	privateKey  *rsa.PrivateKey
+	tokenExpiry time.Duration
 
 	clients map[string]Client
 
@@ -47,11 +49,12 @@ func New(opts Options) (*Morfo, error) {
 	}
 
 	return &Morfo{
-		log:        opts.Logger,
-		issuer:     u,
-		privateKey: private,
-		publicKey:  public,
-		clients:    createClientsMap(opts.Clients),
+		log:         opts.Logger,
+		issuer:      u,
+		privateKey:  private,
+		publicKey:   public,
+		clients:     createClientsMap(opts.Clients),
+		tokenExpiry: opts.TokenExpiry,
 
 		scopes:        opts.Scopes,
 		responseTypes: opts.ResponseTypes,

@@ -1,0 +1,97 @@
+package morfo
+
+import (
+	"crypto/x509"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+type TokenType string
+
+const (
+	TokenBearer TokenType = "Bearer"
+)
+
+func (t TokenType) String() string {
+	return string(t)
+}
+
+type idTokenClaims struct {
+	jwt.RegisteredClaims
+	UserInfoClaims
+	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
+	Nonce    string           `json:"nonce,omitempty"`
+}
+
+type createIDTokenParams struct {
+	client    Client
+	authTime  *time.Time
+	nonce     string
+	sub       string
+	claims    UserInfoClaims
+	createdAt time.Time
+}
+
+func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
+	expiresAt := params.createdAt.Add(morfo.tokenExpiry)
+
+	der := x509.MarshalPKCS1PublicKey(morfo.publicKey)
+	if der == nil {
+		return "", errors.New("failed to marshal public key")
+	}
+
+	iss := "https://" + morfo.issuer.Host
+
+	signer, err := jose.NewSigner(jose.SigningKey{
+		Algorithm: jose.RS256,
+		Key:       morfo.privateKey,
+	}, &jose.SignerOptions{
+		ExtraHeaders: map[jose.HeaderKey]any{
+			"typ": "jwt",
+			"jku": fmt.Sprintf("%s/.well-known/jwks.json", iss),
+			"kid": sha256(string(der)),
+		},
+	})
+
+	if err != nil {
+		return "", fmt.Errorf("failed to create signer: %w", err)
+	}
+
+	claims := idTokenClaims{
+		UserInfoClaims: params.claims,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   params.sub,
+			Issuer:    iss,
+			Audience:  jwt.ClaimStrings{params.client.ClientID},
+			IssuedAt:  jwt.NewNumericDate(params.createdAt),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
+		},
+		Nonce: params.nonce,
+	}
+
+	if params.authTime != nil {
+		claims.AuthTime = jwt.NewNumericDate(*params.authTime)
+	}
+
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal claims: %w", err)
+	}
+
+	object, err := signer.Sign(payload)
+	if err != nil {
+		return "", fmt.Errorf("failed to sign claims: %w", err)
+	}
+
+	token, err := object.CompactSerialize()
+	if err != nil {
+		return "", fmt.Errorf("failed to serialize claims: %w", err)
+	}
+
+	return token, nil
+}
