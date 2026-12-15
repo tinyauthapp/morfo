@@ -144,9 +144,11 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		_, err = morfo.helpers.Logout.Help(LogoutOptions{})
-		if err != nil {
-			morfo.log.Warn("Failed to logout non-morfo session", "error", err)
+		if morfo.helpers.Logout != nil {
+			_, err = morfo.helpers.Logout.Help(LogoutOptions{})
+			if err != nil {
+				morfo.log.Warn("Failed to logout non-morfo session", "error", err)
+			}
 		}
 
 		if req.State != "" {

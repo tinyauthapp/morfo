@@ -269,11 +269,15 @@ func (o *Options) validate() error {
 
 	// Ensure we have required handlers
 	if o.Handlers.Error == nil {
-		return errors.New("handlers is required")
+		return errors.New("error handler is required")
 	}
 
 	if o.Handlers.Authorize == nil {
-		return errors.New("handlers is required")
+		return errors.New("authorize handler is required")
+	}
+
+	if o.Handlers.Logout == nil {
+		return errors.New("logout handler is required")
 	}
 
 	// Ensure we have storage

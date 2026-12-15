@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/go-jose/go-jose/v4"
 )
 
 func cryptoRandString(length int) string {
@@ -192,4 +194,20 @@ func validatePKCE(codeChallenge string, codeVerifier string) bool {
 		return true
 	}
 	return subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(sha256(codeVerifier))) == 1
+}
+
+func createJWK(publicKey *rsa.PublicKey) ([]byte, error) {
+	der := x509.MarshalPKCS1PublicKey(publicKey)
+	if der == nil {
+		return nil, errors.New("failed to marshal public key")
+	}
+
+	jwk := jose.JSONWebKey{
+		Key:       publicKey,
+		Algorithm: string(jose.RS256),
+		Use:       "sig",
+		KeyID:     sha256(string(der)),
+	}
+
+	return jwk.MarshalJSON()
 }
