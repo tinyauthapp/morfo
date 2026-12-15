@@ -95,3 +95,44 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 
 	return token, nil
 }
+
+type logoutHintClaims struct{ *idTokenClaims }
+
+// GetExpirationTime overwrites the default expiration verifier to one
+// that skips it. This is useful when parsing end-session ID tokens
+// which may be expired
+func (logoutHintClaims) GetExpirationTime() (*jwt.NumericDate, error) {
+	return nil, nil
+}
+
+func (morfo *Morfo) decodeIDToken(token string, withExpiration bool) (*idTokenClaims, error) {
+	var claims idTokenClaims
+	var parserClaims jwt.Claims = &claims
+
+	opts := []jwt.ParserOption{
+		jwt.WithValidMethods([]string{"RS256"}),
+		jwt.WithIssuer(morfo.getIssuer()),
+	}
+
+	if withExpiration {
+		opts = append(opts, jwt.WithExpirationRequired())
+	} else {
+		parserClaims = &logoutHintClaims{&claims}
+	}
+
+	parser := jwt.NewParser(opts...)
+
+	t, err := parser.ParseWithClaims(token, parserClaims, func(token *jwt.Token) (any, error) {
+		return morfo.publicKey, nil
+	})
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse id token: %w", err)
+	}
+
+	if !t.Valid {
+		return nil, fmt.Errorf("invalid id token")
+	}
+
+	return &claims, nil
+}

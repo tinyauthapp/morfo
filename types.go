@@ -80,6 +80,10 @@ type SubOptions struct {
 	Client Client
 }
 
+// LogoutOptions provides the Morfo consumer with a function to delete the local session
+// in addition to the OIDC one
+type LogoutOptions struct{}
+
 // UserInformation is the user context used by the IdP to perform the authorization
 type UserInformation struct {
 	// Authenticated tells the IdP if it should allow the none prompt
@@ -104,6 +108,8 @@ type Handlers struct {
 	Error Handler[LocalError]
 	// Authorize redirects to the authorize/consnet screen
 	Authorize Handler[AuthorizeScreenHandlerParams]
+	// Logout screen redirect to the logout screen
+	Logout Handler[LogoutScreenParams]
 }
 
 // Provider is the generic interface the consumers implement to provider
@@ -125,7 +131,8 @@ type Helper[I any, O any] interface {
 
 // Helpers provides the IdP with non-request related helpers
 type Helpers struct {
-	Sub Helper[SubOptions, string]
+	Sub    Helper[SubOptions, string]
+	Logout Helper[LogoutOptions, bool]
 }
 
 // Cache provides the IdP with a cache-store

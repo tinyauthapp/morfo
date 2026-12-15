@@ -69,3 +69,7 @@ func New(opts Options) (*Morfo, error) {
 		storage: opts.Storage,
 	}, nil
 }
+
+func (morfo *Morfo) getIssuer() string {
+	return "https://" + morfo.issuer.Host
+}
