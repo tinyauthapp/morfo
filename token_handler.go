@@ -68,7 +68,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if subtle.ConstantTimeCompare([]byte(sha256(client.ClientSecret)), []byte(sha256(clientSecret))) == -1 {
+	if subtle.ConstantTimeCompare([]byte(sha256(client.ClientSecret)), []byte(sha256(clientSecret))) == 1 {
 		renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
 		return
 	}

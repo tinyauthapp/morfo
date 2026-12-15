@@ -40,7 +40,7 @@ func (morfo *Morfo) deleteSession(r *http.Request, sub string) error {
 }
 
 func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInformation, req AuthorizeRequest) error {
-	err := morfo.storage.UpsertContext(r.Context(), client.ClientID, user.UserID, req.Scope)
+	err := morfo.storage.UpsertConsent(r.Context(), client.ClientID, user.UserID, req.Scope)
 	if err != nil {
 		return fmt.Errorf("failed to upsert context: %w", err)
 	}
@@ -78,4 +78,17 @@ func (morfo *Morfo) updateSession(r *http.Request, params Session) error {
 		return fmt.Errorf("failed to update session: %w", err)
 	}
 	return nil
+}
+
+func (morfo *Morfo) getSessionByAccessToken(r *http.Request, accessToken string) (Session, error) {
+	entry, err := morfo.storage.GetSessionByAccessToken(r.Context(), sha256(accessToken))
+	if err != nil {
+		return Session{}, fmt.Errorf("failed to get session by access token: %w", err)
+	}
+
+	if time.Now().After(entry.AccessTokenExpiry) {
+		return Session{}, ErrorInvalidGrant
+	}
+
+	return entry, nil
 }
