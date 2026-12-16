@@ -22,6 +22,9 @@ type Morfo struct {
 	responseTypes []ResponseType
 	grantTypes    []GrantType
 	prompts       []Prompt
+	subjectTypes  []SubjectType
+
+	discovery Discovery
 
 	handlers  Handlers
 	providers Providers
@@ -60,6 +63,9 @@ func New(opts Options) (*Morfo, error) {
 		responseTypes: opts.ResponseTypes,
 		grantTypes:    opts.GrantTypes,
 		prompts:       opts.Prompts,
+		subjectTypes:  opts.SubjectTypes,
+
+		discovery: opts.Discovery,
 
 		handlers:  opts.Handlers,
 		providers: opts.Providers,

@@ -20,25 +20,27 @@ type openIDConnectConfiguration struct {
 	ClaimsSupported                        []string `json:"claims_supported"`
 	RequestParameterSupported              bool     `json:"request_parameter_supported"`
 	RequestObjectSigningAlgValuesSupported []string `json:"request_object_signing_alg_values_supported"`
+	ServiceDocumentation                   string   `json:"service_documentation"`
 }
 
 func (morfo *Morfo) DiscoveryHandler(w http.ResponseWriter, _ *http.Request) {
 	issuer := morfo.getIssuer()
 	renderJSON(w, http.StatusOK, openIDConnectConfiguration{
 		Issuer:                                 issuer,
-		AuthorizationEndpoint:                  morfo.issuer.JoinPath("authorize").String(),
-		TokenEndpoint:                          morfo.issuer.JoinPath("api/oidc/token").String(),
-		UserinfoEndpoint:                       morfo.issuer.JoinPath("api/oidc/userinfo").String(),
-		JWKSURI:                                morfo.issuer.JoinPath(".well-known/jwks.json").String(),
-		EndSessionEndpoint:                     morfo.issuer.JoinPath("api/oidc/end-session").String(),
+		AuthorizationEndpoint:                  morfo.issuer.JoinPath(morfo.discovery.AuthorizationPath).String(),
+		TokenEndpoint:                          morfo.issuer.JoinPath(morfo.discovery.TokenPath).String(),
+		UserinfoEndpoint:                       morfo.issuer.JoinPath(morfo.discovery.UserInfoPath).String(),
+		JWKSURI:                                morfo.issuer.JoinPath(morfo.discovery.JWKSPath).String(),
+		EndSessionEndpoint:                     morfo.issuer.JoinPath(morfo.discovery.EndSessionPath).String(),
 		ScopesSupported:                        toStringArr(morfo.scopes),
 		ResponseTypesSupported:                 toStringArr(morfo.responseTypes),
 		GrantTypesSupported:                    toStringArr(morfo.grantTypes),
-		SubjectTypesSupported:                  []string{"pairwise"},
+		SubjectTypesSupported:                  toStringArr(morfo.subjectTypes),
 		IDTokenSigningAlgValuesSupported:       []string{"RS256"},
 		TokenEndpointAuthMethodsSupported:      []string{"client_secret_basic", "client_secret_post"},
 		ClaimsSupported:                        []string{"sub", "updated_at", "name", "preferred_username", "email", "email_verified", "groups", "phone_number", "phone_number_verified", "address", "given_name", "family_name", "middle_name", "nickname", "profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale"},
 		RequestParameterSupported:              true,
 		RequestObjectSigningAlgValuesSupported: []string{"none"},
+		ServiceDocumentation:                   morfo.discovery.ServiceDocumentation,
 	})
 }

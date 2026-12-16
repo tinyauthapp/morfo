@@ -53,7 +53,7 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 	}, &jose.SignerOptions{
 		ExtraHeaders: map[jose.HeaderKey]any{
 			"typ": "jwt",
-			"jku": morfo.issuer.JoinPath(".well-known/jwks.json").String(),
+			"jku": morfo.issuer.JoinPath(morfo.discovery.JWKSPath).String(),
 			"kid": sha256(string(der)),
 		},
 	})

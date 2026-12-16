@@ -74,6 +74,16 @@ func (p Prompt) String() string {
 	}
 }
 
+type SubjectType string
+
+const (
+	SubjectPairwise SubjectType = "pairwise"
+)
+
+func (s SubjectType) String() string {
+	return string(s)
+}
+
 // SubOptions is the info Morfo gives to the consumer in order to get a new sub
 type SubOptions struct {
 	User   UserInformation
@@ -158,6 +168,23 @@ type Storage interface {
 	GetSessionByAccessToken(ctx context.Context, accessToken string) (DatabaseSessionEntry, error)
 }
 
+// Discovery defines metadata about the discovery endpoint
+// of Morfo such as the API paths
+type Discovery struct {
+	// AuthorizationPath is the path the RP calls to begin the authorization
+	AuthorizationPath string
+	// TokenPath is used to obtain the ID and access tokens
+	TokenPath string
+	// UserInfoPath gives the user claims
+	UserInfoPath string
+	// JWKSPath provides the IdP's public key in the JWK format
+	JWKSPath string
+	// EndSessionPath is the path the RP calls to end the session
+	EndSessionPath string
+	// ServiceDocumentation is a URL to the OP's documentation site
+	ServiceDocumentation string
+}
+
 // Options configure Morfo
 type Options struct {
 	// Issuer is the IdP issuer URL, must be HTTPS
@@ -182,6 +209,11 @@ type Options struct {
 	GrantTypes []GrantType
 	// Prompts are the supported prompts
 	Prompts []Prompt
+	// SubjectTypes is how the OP generates the subs (see section 8.1 of the OpenID Connect spec)
+	SubjectTypes []SubjectType
+
+	// Discovery
+	Discovery Discovery
 
 	// Handlers handle custom non-spec responses
 	Handlers Handlers
@@ -268,6 +300,11 @@ func (o *Options) validate() error {
 		o.Prompts = append(o.Prompts, PromptLogin, PromptNone)
 	}
 
+	// Validate subject types
+	if len(o.SubjectTypes) == 0 {
+		o.SubjectTypes = append(o.SubjectTypes, SubjectPairwise)
+	}
+
 	// Ensure we have required providers
 	if o.Providers.User == nil {
 		return errors.New("user provider is required")
@@ -299,6 +336,31 @@ func (o *Options) validate() error {
 	// Ensure we have the required helpers
 	if o.Helpers.Sub == nil {
 		return errors.New("sub helper is required")
+	}
+
+	// Validate the discovery stuff
+	if o.Discovery.JWKSPath == "" {
+		o.Discovery.JWKSPath = "/.well-known/jwks.json"
+	}
+
+	if o.Discovery.ServiceDocumentation == "" {
+		o.Discovery.ServiceDocumentation = "https://github.com/tinyauthapp/morfo"
+	}
+
+	if o.Discovery.EndSessionPath == "" {
+		o.Discovery.EndSessionPath = "/end-session"
+	}
+
+	if o.Discovery.UserInfoPath == "" {
+		o.Discovery.UserInfoPath = "/userinfo"
+	}
+
+	if o.Discovery.TokenPath == "" {
+		o.Discovery.TokenPath = "/token"
+	}
+
+	if o.Discovery.AuthorizationPath == "" {
+		o.Discovery.AuthorizationPath = "/authorize"
 	}
 
 	return nil
