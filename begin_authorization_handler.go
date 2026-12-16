@@ -15,17 +15,17 @@ var (
 	errRequestJWTEmpty = errors.New("request jwt is empty")
 )
 
-type AuthorizeRequest struct {
-	Scope               string
-	ResponseType        string
-	ClientID            string
-	RedirectURI         string
-	State               string
-	Nonce               string
-	CodeChallenge       string
-	CodeChallengeMethod string
-	Prompt              string
-	MaxAge              string
+type authorizeRequest struct {
+	Scope               string `json:"scope"`
+	ResponseType        string `json:"response_type"`
+	ClientID            string `json:"client_id"`
+	RedirectURI         string `json:"redirect_uri"`
+	State               string `json:"state"`
+	Nonce               string `json:"nonce"`
+	CodeChallenge       string `json:"code_challenge"`
+	CodeChallengeMethod string `json:"code_challenge_method"`
+	Prompt              string `json:"prompt"`
+	MaxAge              string `json:"max_age"`
 }
 
 type AuthorizeScreenHandlerParams struct {
@@ -204,7 +204,7 @@ func (morfo *Morfo) BeginAuthorization(w http.ResponseWriter, r *http.Request) {
 	morfo.handlers.Authorize.Handle(w, r, values)
 }
 
-func resolveAuthorizeRequest(r *http.Request) (AuthorizeRequest, error) {
+func resolveAuthorizeRequest(r *http.Request) (authorizeRequest, error) {
 	requestJWT, err := resolveAuthorizeRequestJWT(r)
 
 	if err == nil {
@@ -212,14 +212,14 @@ func resolveAuthorizeRequest(r *http.Request) (AuthorizeRequest, error) {
 	}
 
 	if !errors.Is(err, errRequestJWTEmpty) {
-		return AuthorizeRequest{}, err
+		return authorizeRequest{}, err
 	}
 
 	return resolveAuthorizeParams(r)
 }
 
 // TODO: support signed request JWT
-func resolveAuthorizeRequestJWT(r *http.Request) (AuthorizeRequest, error) {
+func resolveAuthorizeRequestJWT(r *http.Request) (authorizeRequest, error) {
 	raw := r.URL.Query().Get("request")
 
 	if raw == "" && r.Method == http.MethodPost {
@@ -227,20 +227,20 @@ func resolveAuthorizeRequestJWT(r *http.Request) (AuthorizeRequest, error) {
 	}
 
 	if raw == "" {
-		return AuthorizeRequest{}, errRequestJWTEmpty
+		return authorizeRequest{}, errRequestJWTEmpty
 	}
 
 	var claims jwt.MapClaims
 
 	token, _, err := jwt.NewParser().ParseUnverified(raw, &claims)
 	if err != nil {
-		return AuthorizeRequest{}, fmt.Errorf("failed to parse authorize request jwt: %w", err)
+		return authorizeRequest{}, fmt.Errorf("failed to parse authorize request jwt: %w", err)
 	}
 
 	alg, ok := token.Header["alg"].(string)
 
 	if !ok || alg != "none" || string(token.Signature) != "" {
-		return AuthorizeRequest{}, fmt.Errorf("only unsigned jwts are supported for authorize requests")
+		return authorizeRequest{}, fmt.Errorf("only unsigned jwts are supported for authorize requests")
 	}
 
 	get := func(k string) string {
@@ -248,7 +248,7 @@ func resolveAuthorizeRequestJWT(r *http.Request) (AuthorizeRequest, error) {
 		return v
 	}
 
-	return AuthorizeRequest{
+	return authorizeRequest{
 		Scope:               get("scope"),
 		ResponseType:        get("response_type"),
 		ClientID:            get("client_id"),
@@ -262,14 +262,14 @@ func resolveAuthorizeRequestJWT(r *http.Request) (AuthorizeRequest, error) {
 	}, nil
 }
 
-func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
+func resolveAuthorizeParams(r *http.Request) (authorizeRequest, error) {
 	if r.Method == http.MethodPost {
 		err := r.ParseForm()
 		if err != nil {
-			return AuthorizeRequest{}, fmt.Errorf("failed to parse form: %w", err)
+			return authorizeRequest{}, fmt.Errorf("failed to parse form: %w", err)
 		}
 
-		return AuthorizeRequest{
+		return authorizeRequest{
 			Scope:               r.Form.Get("scope"),
 			ResponseType:        r.Form.Get("response_type"),
 			ClientID:            r.Form.Get("client_id"),
@@ -283,7 +283,7 @@ func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
 		}, nil
 	}
 
-	return AuthorizeRequest{
+	return authorizeRequest{
 		Scope:               r.URL.Query().Get("scope"),
 		ResponseType:        r.URL.Query().Get("response_type"),
 		ClientID:            r.URL.Query().Get("client_id"),
@@ -297,7 +297,7 @@ func resolveAuthorizeParams(r *http.Request) (AuthorizeRequest, error) {
 	}, nil
 }
 
-func (morfo *Morfo) validateAuthorizeParams(req AuthorizeRequest) error {
+func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest) error {
 	client, ok := morfo.clients[req.ClientID]
 	if !ok {
 		return ErrorAccessDenied

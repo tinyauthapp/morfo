@@ -39,7 +39,7 @@ func (morfo *Morfo) deleteSession(r *http.Request, sub string) error {
 	return nil
 }
 
-func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInformation, req AuthorizeRequest) error {
+func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInformation, req authorizeRequest) error {
 	err := morfo.storage.UpsertConsent(r.Context(), client.ClientID, user.UserID, req.Scope)
 	if err != nil {
 		return fmt.Errorf("failed to upsert context: %w", err)

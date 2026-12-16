@@ -78,7 +78,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		codeHash := sha256(req.Code)
 		entry, err := morfo.getCode(codeHash)
 
-		if err != nil {
+		if err != nil || entry == nil {
 			reuse, err := morfo.getUsedCode(codeHash)
 
 			if reuse != nil {

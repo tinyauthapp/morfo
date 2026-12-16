@@ -34,7 +34,7 @@ func (morfo *Morfo) ConsentStatus(w http.ResponseWriter, r *http.Request) {
 
 	req, err := morfo.getAuthorizeRequest(ticket)
 
-	if err != nil {
+	if err != nil || req == nil {
 		renderJSON(w, http.StatusOK, consentStatusResponse{false})
 		return
 	}

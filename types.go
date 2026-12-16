@@ -87,13 +87,13 @@ type LogoutOptions struct{}
 // UserInformation is the user context used by the IdP to perform the authorization
 type UserInformation struct {
 	// Authenticated tells the IdP if it should allow the none prompt
-	Authenticated bool
+	Authenticated bool `json:"authenticated"`
 	// AuthTime tells the IdP when the user-logged in
-	AuthTime *time.Time
+	AuthTime *time.Time `json:"auth_time,omitempty"`
 	// UserID is a unique identifier for the authenticated user
-	UserID string
+	UserID string `json:"user_id"`
 	// Claims are all of the user information used in the OIDC responses, they can be empty
-	Claims UserInfoClaims
+	Claims UserInfoClaims `json:"claims"`
 }
 
 // Handler is the generic interface the consumers implement to handle different
@@ -138,9 +138,9 @@ type Helpers struct {
 // Cache provides the IdP with a cache-store
 // Could be Redis, a go map or whatever
 type Cache interface {
-	Store(key string, value any, ttl time.Duration) error
-	Load(key string) (any, error)
-	Consume(key string) (any, error)
+	Store(key string, bytes []byte, ttl time.Duration) error
+	Load(key string) ([]byte, error)
+	Consume(key string) ([]byte, error)
 	Delete(key string) error
 }
 

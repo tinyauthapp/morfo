@@ -36,7 +36,7 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 	ticket := r.Form.Get("morfo_ticket")
 
 	req, err := morfo.getAuthorizeRequest(ticket)
-	if err != nil {
+	if err != nil || req == nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     err,
 			message: "Failed to get ticket",
@@ -120,7 +120,7 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	code, err := morfo.createCode(req, user, sub)
+	code, err := morfo.createCode(*req, user, sub)
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     err,
@@ -135,7 +135,7 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	err = morfo.upsertContext(r, client, user, req)
+	err = morfo.upsertContext(r, client, user, *req)
 	if err != nil {
 		morfo.log.Warn("Could not upsert context", "error", err)
 	}
