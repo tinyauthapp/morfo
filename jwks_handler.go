@@ -21,6 +21,4 @@ func (morfo *Morfo) JWKSHandler(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("{\"keys\":["))
 	_, _ = w.Write(jwk)
 	_, _ = w.Write([]byte("]}"))
-
-	w.WriteHeader(http.StatusOK)
 }

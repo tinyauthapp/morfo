@@ -141,12 +141,12 @@ func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken strin
 		Scope: dedup[Scope](entry.Scope, " ", func(p Scope) bool {
 			return true
 		}),
-		ClientID: clientID,
+		ClientID: entry.ClientID,
 		Nonce:    entry.Nonce,
 	}
 
 	if ses.ClientID != clientID {
-		return session{}, ErrorInvalidClient
+		return session{}, ErrorInvalidGrant
 	}
 
 	if time.Now().After(ses.RefreshTokenExpiry) {

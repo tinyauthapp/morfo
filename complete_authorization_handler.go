@@ -7,8 +7,19 @@ import (
 )
 
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		morfo.handlers.Error.Handle(w, r, LocalError{Description: "POST is required", Status: http.StatusMethodNotAllowed})
+		return
+	}
+
+	if err := http.NewCrossOriginProtection().Check(r); err != nil {
+		morfo.handlers.Error.Handle(w, r, LocalError{Description: "Cross-origin authorization is not allowed", Status: http.StatusForbidden})
+		return
+	}
+
 	user, err := morfo.providers.User.Provide(r)
-	if err != nil {
+	if err != nil || !user.Authenticated || user.UserID == "" {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     err,
 			message: "User not logged in",
@@ -33,22 +44,9 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	ticket := r.Form.Get("morfo_ticket")
+	ticket := r.PostForm.Get("morfo_ticket")
 
-	req, err := morfo.getAuthorizeRequest(ticket)
-	if err != nil || req == nil {
-		morfo.authorizeError(w, r, authorizeErrorParams{
-			err:     err,
-			message: "Failed to get ticket",
-			public: &LocalError{
-				Description: "Could not find ticket",
-				Status:      http.StatusBadRequest,
-			},
-		})
-		return
-	}
-
-	err = morfo.deleteAuthorizeTicket(ticket)
+	req, err := readAuthorizeTicket(ticket, morfo.cache.Consume)
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     err,
@@ -56,6 +54,18 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 			public: &LocalError{
 				Description: "Could not consume ticket",
 				Status:      http.StatusInternalServerError,
+			},
+		})
+		return
+	}
+
+	if req == nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     CacheErrorNotFound,
+			message: "Ticket not found",
+			public: &LocalError{
+				Description: "Could not find ticket",
+				Status:      http.StatusBadRequest,
 			},
 		})
 		return
@@ -91,7 +101,7 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		User:   user,
 		Client: client,
 	})
-	if err != nil {
+	if err != nil || sub == "" {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     err,
 			message: "Could not create subject",

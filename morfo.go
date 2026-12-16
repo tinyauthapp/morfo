@@ -71,5 +71,5 @@ func New(opts Options) (*Morfo, error) {
 }
 
 func (morfo *Morfo) getIssuer() string {
-	return "https://" + morfo.issuer.Host
+	return morfo.issuer.String()
 }

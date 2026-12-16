@@ -36,15 +36,20 @@ type tokenResponse struct {
 func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		renderJSON(w, http.StatusMethodNotAllowed, tokenErrorResponse{ErrorInvalidRequest.Error()})
+		return
+	}
 
 	req, err := getTokenRequest(r)
 	if err != nil {
-		renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidRequest.Error()})
+		renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidRequest.Error()})
 		return
 	}
 
 	if !slices.Contains(morfo.grantTypes, GrantType(req.GrantType)) {
-		renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorUnsupportedGrantType.Error()})
+		renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorUnsupportedGrantType.Error()})
 		return
 	}
 
@@ -54,7 +59,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	if clientId == "" || clientSecret == "" {
 		i, s, ok := r.BasicAuth()
 		if !ok {
-			r.Header.Set("WWW-Authenticate", `Basic realm="Morfo Token Endpoint"`)
+			w.Header().Set("WWW-Authenticate", `Basic realm="Morfo Token Endpoint"`)
 			renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
 			return
 		}
@@ -63,12 +68,8 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client, ok := morfo.clients[clientId]
-	if !ok {
-		renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
-		return
-	}
-
-	if subtle.ConstantTimeCompare([]byte(sha256(client.ClientSecret)), []byte(sha256(clientSecret))) == 1 {
+	if !ok || subtle.ConstantTimeCompare([]byte(sha256(client.ClientSecret)), []byte(sha256(clientSecret))) != 1 {
+		w.Header().Set("WWW-Authenticate", `Basic realm="Morfo Token Endpoint"`)
 		renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
 		return
 	}
@@ -78,41 +79,49 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		codeHash := sha256(req.Code)
 		entry, err := morfo.getCode(codeHash)
 
-		if err != nil || entry == nil {
+		if err != nil {
+			morfo.log.Error("Failed to get authorization code", "error", err)
+			renderJSON(w, http.StatusInternalServerError, tokenErrorResponse{ErrorServerError.Error()})
+			return
+		}
+		if entry == nil {
 			reuse, err := morfo.getUsedCode(codeHash)
 
-			if reuse != nil {
+			if reuse != nil && reuse.ClientID == client.ClientID {
 				err = morfo.deleteSession(r, reuse.Sub)
 				if err != nil {
 					morfo.log.Error("Failed to delete session after code reuse", "error", err)
 				}
-			} else if !errors.Is(err, CacheErrorNotFound) {
+			} else if err != nil {
 				morfo.log.Error("Failed to get used code entries from cache", "error", err)
 			}
 
-			renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
+			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 			return
 		}
 
-		err = morfo.markCodeUsed(codeHash, entry.Subject)
-		if err != nil {
+		if entry.ClientID != client.ClientID || req.RedirectURI != entry.RedirectURI || !validatePKCE(entry.CodeChallenge, req.CodeVerifier) {
+			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
+			return
+		}
+		if err := morfo.markCodeUsed(codeHash, entry.Subject, entry.ClientID); err != nil {
 			morfo.log.Warn("Failed to mark code used", "error", err)
 		}
 
-		ok := validatePKCE(entry.CodeChallenge, req.CodeVerifier)
-		if !ok {
-			renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidGrant.Error()})
-			return
-		}
-
 		t := time.Now()
+		scopedUserInfo := scopedUserinfoResponse(scopedUserInfoResponseParams{
+			claims:    entry.Userinfo.Claims,
+			scope:     entry.Scope,
+			sub:       entry.Subject,
+			updatedAt: t,
+		})
 
 		idToken, err := morfo.createIDToken(createIDTokenParams{
 			client:    client,
 			authTime:  entry.Userinfo.AuthTime,
 			nonce:     entry.Nonce,
 			sub:       entry.Subject,
-			claims:    entry.Userinfo.Claims,
+			claims:    scopedUserInfo.ToClaims(),
 			createdAt: t,
 		})
 
@@ -127,13 +136,6 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 
 		accessTokenExpiry := t.Add(morfo.tokenExpiry)
 		refreshTokenExpiry := t.Add(2 * morfo.tokenExpiry)
-
-		scopedUserInfo := scopedUserinfoResponse(scopedUserInfoResponseParams{
-			claims:    entry.Userinfo.Claims,
-			scope:     entry.Scope,
-			sub:       entry.Subject,
-			updatedAt: t,
-		})
 
 		err = morfo.createSession(r, session{
 			Subject:            entry.Subject,
@@ -153,31 +155,20 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		scope := make([]string, len(entry.Scope))
-
-		for _, s := range entry.Scope {
-			scope = append(scope, s.String())
-		}
-
 		renderJSON(w, http.StatusOK, tokenResponse{
 			AccessToken:  accessToken,
 			RefreshToken: refreshToken,
 			TokenType:    TokenBearer.String(),
-			ExpiresIn:    int64(morfo.tokenExpiry),
+			ExpiresIn:    int64(morfo.tokenExpiry / time.Second),
 			IDToken:      idToken,
-			Scope:        strings.Join(scope, " "),
+			Scope:        strings.Join(toStringArr(entry.Scope), " "),
 		})
 		return
 	case GrantTypeRefreshToken:
-		entry, err := morfo.getSessionByRefreshToken(r, req.RefreshToken, req.ClientID)
+		entry, err := morfo.getSessionByRefreshToken(r, req.RefreshToken, client.ClientID)
 		if err != nil {
 			if errors.Is(err, ErrorInvalidGrant) {
-				renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidGrant.Error()})
-				return
-			}
-
-			if errors.Is(err, ErrorInvalidClient) {
-				renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
+				renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 				return
 			}
 
@@ -214,23 +205,17 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		err = morfo.updateSession(r, entry)
 		if err != nil {
 			morfo.log.Error("Failed to update session", "error", err)
-			renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorServerError.Error()})
+			renderJSON(w, http.StatusInternalServerError, tokenErrorResponse{ErrorServerError.Error()})
 			return
-		}
-
-		scope := make([]string, len(entry.Scope))
-
-		for _, s := range entry.Scope {
-			scope = append(scope, s.String())
 		}
 
 		renderJSON(w, http.StatusOK, tokenResponse{
 			AccessToken:  accessToken,
 			RefreshToken: refreshToken,
 			TokenType:    TokenBearer.String(),
-			ExpiresIn:    int64(morfo.tokenExpiry),
+			ExpiresIn:    int64(morfo.tokenExpiry / time.Second),
 			IDToken:      idToken,
-			Scope:        strings.Join(scope, " "),
+			Scope:        strings.Join(toStringArr(entry.Scope), " "),
 		})
 		return
 	}
@@ -245,12 +230,12 @@ func getTokenRequest(r *http.Request) (tokenRequest, error) {
 	}
 
 	return tokenRequest{
-		GrantType:    r.Form.Get("grant_type"),
-		Code:         r.Form.Get("code"),
-		RedirectURI:  r.Form.Get("redirect_uri"),
-		RefreshToken: r.Form.Get("refresh_token"),
-		ClientSecret: r.Form.Get("client_secret"),
-		ClientID:     r.Form.Get("client_id"),
-		CodeVerifier: r.Form.Get("code_verifier"),
+		GrantType:    r.PostForm.Get("grant_type"),
+		Code:         r.PostForm.Get("code"),
+		RedirectURI:  r.PostForm.Get("redirect_uri"),
+		RefreshToken: r.PostForm.Get("refresh_token"),
+		ClientSecret: r.PostForm.Get("client_secret"),
+		ClientID:     r.PostForm.Get("client_id"),
+		CodeVerifier: r.PostForm.Get("code_verifier"),
 	}, nil
 }

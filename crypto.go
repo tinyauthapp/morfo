@@ -189,11 +189,16 @@ func setupKeys(privateMeta CryptoKey, publicMeta CryptoKey) (*rsa.PrivateKey, *r
 	return private, public, nil
 }
 
+func pkceS256(verifier string) string {
+	sum := cryptoHash256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 func validatePKCE(codeChallenge string, codeVerifier string) bool {
 	if codeChallenge == "" {
-		return true
+		return codeVerifier == ""
 	}
-	return subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(sha256(codeVerifier))) == 1
+	return codeVerifier != "" && subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(pkceS256(codeVerifier))) == 1
 }
 
 func createJWK(publicKey *rsa.PublicKey) ([]byte, error) {

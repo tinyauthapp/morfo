@@ -37,8 +37,6 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 		State:                 r.URL.Query().Get("state"),
 	}
 
-	user, _ := morfo.providers.User.Provide(r)
-
 	var idToken *idTokenClaims
 
 	if req.IDTokenHint != "" {
@@ -58,8 +56,12 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 	if idToken != nil {
 		aud, _ := idToken.GetAudience()
+		if req.ClientID == "" && len(aud) == 1 {
+			req.ClientID = aud[0]
+		}
 
-		if req.ClientID != "" && !slices.Contains(aud, req.ClientID) {
+		client, known := morfo.clients[req.ClientID]
+		if !known || !slices.Contains(aud, req.ClientID) {
 			morfo.log.Error("Invalid client ID", "client_id", req.ClientID)
 			morfo.handlers.Error.Handle(w, r, LocalError{
 				Description: "Invalid client ID",
@@ -68,18 +70,14 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if user.UserID != "" {
-			client, ok := morfo.clients[req.ClientID]
+		user, err := morfo.providers.User.Provide(r)
+		if err != nil {
+			morfo.log.Error("Failed to resolve user", "error", err)
+			morfo.handlers.Error.Handle(w, r, LocalError{Description: "Failed to resolve user", Status: http.StatusInternalServerError})
+			return
+		}
 
-			if !ok {
-				morfo.log.Error("Invalid client ID", "client_id", req.ClientID)
-				morfo.handlers.Error.Handle(w, r, LocalError{
-					Description: "Invalid client ID",
-					Status:      http.StatusBadRequest,
-				})
-				return
-			}
-
+		if user.Authenticated {
 			sub, err := morfo.helpers.Sub.Help(SubOptions{
 				User:   user,
 				Client: client,
@@ -104,7 +102,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		err := morfo.deleteSession(r, idToken.Subject)
+		err = morfo.deleteSession(r, idToken.Subject)
 
 		if err != nil {
 			morfo.log.Error("Failed to delete session", "error", err)
@@ -145,7 +143,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if morfo.helpers.Logout != nil {
-			_, err = morfo.helpers.Logout.Help(LogoutOptions{})
+			_, err = morfo.helpers.Logout.Help(LogoutOptions{Request: r, ResponseWriter: w})
 			if err != nil {
 				morfo.log.Warn("Failed to logout non-morfo session", "error", err)
 			}
@@ -158,6 +156,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		http.Redirect(w, r, u.String(), http.StatusFound)
+		return
 	}
 
 	morfo.handlers.Logout.Handle(w, r, LogoutScreenParams{

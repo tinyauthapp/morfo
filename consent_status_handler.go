@@ -9,7 +9,7 @@ type consentStatusResponse struct {
 	SkipConsent bool `json:"skip_consent"`
 }
 
-func (morfo *Morfo) ConsentStatus(w http.ResponseWriter, r *http.Request) {
+func (morfo *Morfo) ConsentStatusHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 
@@ -32,7 +32,7 @@ func (morfo *Morfo) ConsentStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	req, err := morfo.getAuthorizeRequest(ticket)
+	req, err := readAuthorizeTicket(ticket, morfo.cache.Load)
 
 	if err != nil || req == nil {
 		renderJSON(w, http.StatusOK, consentStatusResponse{false})

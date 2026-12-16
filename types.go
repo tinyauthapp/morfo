@@ -80,9 +80,11 @@ type SubOptions struct {
 	Client Client
 }
 
-// LogoutOptions provides the Morfo consumer with a function to delete the local session
-// in addition to the OIDC one
-type LogoutOptions struct{}
+// LogoutOptions lets the host identify the local session and clear its cookie before redirect.
+type LogoutOptions struct {
+	Request        *http.Request
+	ResponseWriter http.ResponseWriter
+}
 
 // UserInformation is the user context used by the IdP to perform the authorization
 type UserInformation struct {
@@ -140,6 +142,7 @@ type Helpers struct {
 type Cache interface {
 	Store(key string, bytes []byte, ttl time.Duration) error
 	Load(key string) ([]byte, error)
+	// Consume atomically retrieves and removes the value, returning CacheErrorNotFound on a miss.
 	Consume(key string) ([]byte, error)
 	Delete(key string) error
 }
@@ -219,6 +222,14 @@ func (o *Options) validate() error {
 
 	if u.Scheme != "https" {
 		return errors.New("issuer must use https")
+	}
+
+	if u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("issuer must not contain credentials, a query, or a fragment")
+	}
+
+	if o.TokenExpiry < time.Second {
+		return errors.New("token expiry must be at least one second")
 	}
 
 	// Validate logger

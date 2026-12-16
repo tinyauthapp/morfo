@@ -45,7 +45,7 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 		return "", errors.New("failed to marshal public key")
 	}
 
-	iss := "https://" + morfo.issuer.Host
+	iss := morfo.getIssuer()
 
 	signer, err := jose.NewSigner(jose.SigningKey{
 		Algorithm: jose.RS256,
@@ -53,7 +53,7 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 	}, &jose.SignerOptions{
 		ExtraHeaders: map[jose.HeaderKey]any{
 			"typ": "jwt",
-			"jku": fmt.Sprintf("%s/.well-known/jwks.json", iss),
+			"jku": morfo.issuer.JoinPath(".well-known/jwks.json").String(),
 			"kid": sha256(string(der)),
 		},
 	})

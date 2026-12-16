@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -35,7 +36,7 @@ type AuthorizeScreenHandlerParams struct {
 	Prompt Prompt
 }
 
-func (morfo *Morfo) BeginAuthorization(w http.ResponseWriter, r *http.Request) {
+func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
 	req, err := resolveAuthorizeRequest(r)
 
 	if err != nil {
@@ -64,7 +65,8 @@ func (morfo *Morfo) BeginAuthorization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = morfo.validateAuthorizeParams(req)
+	granted := morfo.parseScope(req.Scope)
+	err = morfo.validateAuthorizeParams(req, granted)
 
 	if err != nil {
 		if !errors.Is(err, ErrorInvalidRequestURI) {
@@ -137,6 +139,7 @@ func (morfo *Morfo) BeginAuthorization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Scope = strings.Join(toStringArr(granted), " ")
 	ticket, err := morfo.createAuthorizeTicket(req)
 
 	if err != nil {
@@ -155,7 +158,7 @@ func (morfo *Morfo) BeginAuthorization(w http.ResponseWriter, r *http.Request) {
 
 	values := AuthorizeScreenHandlerParams{
 		Ticket: ticket,
-		Scopes: morfo.parseScope(req.Scope),
+		Scopes: granted,
 		Name:   client.Name,
 	}
 
@@ -223,6 +226,9 @@ func resolveAuthorizeRequestJWT(r *http.Request) (authorizeRequest, error) {
 	raw := r.URL.Query().Get("request")
 
 	if raw == "" && r.Method == http.MethodPost {
+		if err := r.ParseForm(); err != nil {
+			return authorizeRequest{}, fmt.Errorf("failed to parse form: %w", err)
+		}
 		raw = r.PostForm.Get("request")
 	}
 
@@ -297,7 +303,7 @@ func resolveAuthorizeParams(r *http.Request) (authorizeRequest, error) {
 	}, nil
 }
 
-func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest) error {
+func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest, scopes []Scope) error {
 	client, ok := morfo.clients[req.ClientID]
 	if !ok {
 		return ErrorAccessDenied
@@ -307,8 +313,7 @@ func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest) error {
 		return ErrorInvalidRequestURI
 	}
 
-	scopes := morfo.parseScope(req.Scope)
-	if len(scopes) == 0 {
+	if !slices.Contains(scopes, ScopeOpenID) {
 		return ErrorInvalidScope
 	}
 
@@ -318,8 +323,8 @@ func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest) error {
 	}
 
 	// PKCE code challenge method if set
-	if req.CodeChallenge != "" && req.CodeChallengeMethod != "" {
-		if req.CodeChallengeMethod != "S256" && req.CodeChallengeMethod != "plain" {
+	if req.CodeChallengeMethod != "" {
+		if req.CodeChallenge == "" || (req.CodeChallengeMethod != "S256" && req.CodeChallengeMethod != "plain") {
 			return ErrorInvalidRequest
 		}
 	}

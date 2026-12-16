@@ -27,13 +27,13 @@ type UserInfoClaims struct {
 	Picture             string                `json:"picture,omitempty"`
 	Website             string                `json:"website,omitempty"`
 	Email               string                `json:"email,omitempty"`
-	EmailVerified       bool                  `json:"email_verified,omitempty"`
+	EmailVerified       bool                  `json:"email_verified,omitzero"`
 	Gender              string                `json:"gender,omitempty"`
 	Birthdate           string                `json:"birthdate,omitempty"`
 	ZoneInfo            string                `json:"zoneinfo,omitempty"`
 	Locale              string                `json:"locale,omitempty"`
 	PhoneNumber         string                `json:"phone_number,omitempty"`
-	PhoneNumberVerified bool                  `json:"phone_number_verified,omitempty"`
+	PhoneNumberVerified bool                  `json:"phone_number_verified,omitzero"`
 	Address             UserInfoAddressClaims `json:"address,omitzero"`
 	Groups              jwt.ClaimStrings      `json:"groups,omitempty"`
 }

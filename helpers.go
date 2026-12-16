@@ -8,19 +8,15 @@ import (
 
 func dedup[T ~string](raw string, sep string, val func(p T) bool) []T {
 	mp := make(map[T]bool)
+	var ar []T
 
 	for v := range strings.SplitSeq(raw, sep) {
 		p := T(strings.TrimSpace(v))
-		if !val(p) {
+		if p == "" || mp[p] || !val(p) {
 			continue
 		}
 		mp[p] = true
-	}
-
-	ar := make([]T, 0, len(mp))
-
-	for v := range mp {
-		ar = append(ar, v)
+		ar = append(ar, p)
 	}
 
 	return ar

@@ -21,7 +21,8 @@ func (c cacheStoreType) to(i string) string {
 }
 
 type usedCodeEntry struct {
-	Sub string
+	Sub      string
+	ClientID string
 }
 
 //func (c cacheStoreType) from(i string) string {
@@ -55,8 +56,8 @@ func (morfo *Morfo) createAuthorizeTicket(req authorizeRequest) (string, error) 
 	return ticket, nil
 }
 
-func (morfo *Morfo) getAuthorizeRequest(ticket string) (*authorizeRequest, error) {
-	entry, err := morfo.cache.Load(cacheTypeAuthorizeTicket.to(ticket))
+func readAuthorizeTicket(ticket string, read func(string) ([]byte, error)) (*authorizeRequest, error) {
+	entry, err := read(cacheTypeAuthorizeTicket.to(ticket))
 	if err != nil {
 		if errors.Is(err, CacheErrorNotFound) {
 			return nil, nil
@@ -71,14 +72,6 @@ func (morfo *Morfo) getAuthorizeRequest(ticket string) (*authorizeRequest, error
 	}
 
 	return &req, nil
-}
-
-func (morfo *Morfo) deleteAuthorizeTicket(ticket string) error {
-	err := morfo.cache.Delete(cacheTypeAuthorizeTicket.to(ticket))
-	if err != nil {
-		return fmt.Errorf("error deleting ticket from cache: %v", err)
-	}
-	return nil
 }
 
 type authorizeCodeEntry struct {
@@ -111,7 +104,7 @@ func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub s
 		if req.CodeChallengeMethod == "S256" {
 			entry.CodeChallenge = req.CodeChallenge
 		} else {
-			entry.CodeChallenge = sha256(req.CodeChallenge)
+			entry.CodeChallenge = pkceS256(req.CodeChallenge)
 			morfo.log.Warn("Using plain PKCE code challenge is not recommended, consider switching to S256", "client", req.ClientID)
 		}
 	}
@@ -165,9 +158,9 @@ func (morfo *Morfo) getUsedCode(hash string) (*usedCodeEntry, error) {
 	return &used, nil
 }
 
-func (morfo *Morfo) markCodeUsed(hash string, sub string) error {
+func (morfo *Morfo) markCodeUsed(hash, sub, clientID string) error {
 	bytes, err := json.Marshal(&usedCodeEntry{
-		Sub: sub,
+		Sub: sub, ClientID: clientID,
 	})
 	if err != nil {
 		return fmt.Errorf("error marshalling authorize ticket: %w", err)
