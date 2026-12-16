@@ -18,7 +18,7 @@ import (
 
 func cryptoRandString(length int) string {
 	src := make([]byte, length)
-	rand.Read(src)
+	_, _ = rand.Read(src)
 	return base64.RawURLEncoding.EncodeToString(src)[:length]
 }
 

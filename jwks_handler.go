@@ -6,7 +6,7 @@ type jwksError struct {
 	Message string `json:"message"`
 }
 
-func (morfo *Morfo) JWKSHandler(w http.ResponseWriter, r *http.Request) {
+func (morfo *Morfo) JWKSHandler(w http.ResponseWriter, _ *http.Request) {
 	jwk, err := createJWK(morfo.publicKey)
 	if err != nil {
 		morfo.log.Error("Error creating JWK", "error", err)

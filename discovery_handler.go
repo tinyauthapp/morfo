@@ -45,13 +45,3 @@ func (morfo *Morfo) DiscoveryHandler(w http.ResponseWriter, _ *http.Request) {
 		RequestObjectSigningAlgValuesSupported: []string{"none"},
 	})
 }
-
-func toStringArr[T ~string](arr []T) []string {
-	result := make([]string, len(arr))
-
-	for i, v := range arr {
-		result[i] = string(v)
-	}
-
-	return result
-}

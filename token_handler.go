@@ -135,7 +135,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			updatedAt: t,
 		})
 
-		err = morfo.createSession(r, Session{
+		err = morfo.createSession(r, session{
 			Subject:            entry.Subject,
 			AccessTokenHash:    sha256(accessToken),
 			RefreshTokenHash:   sha256(refreshToken),

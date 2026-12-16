@@ -146,13 +146,13 @@ type Cache interface {
 
 // Storage is the persistent storage used by the IdP
 type Storage interface {
-	GetConsent(ctx context.Context, clientID, userID string) (ConsentEntry, error)
-	UpsertConsent(ctx context.Context, clientID, userID, scope string) error
+	GetConsent(ctx context.Context, params DatabaseGetConsentEntryParams) (DatabaseConsentEntry, error)
+	UpsertConsent(ctx context.Context, params DatabaseUpsertConsentEntryParams) error
 	DeleteSession(ctx context.Context, sub string) error
-	CreateSession(ctx context.Context, session Session) (Session, error)
-	GetSessionByRefreshToken(ctx context.Context, refreshToken string) (Session, error)
-	UpdateSession(ctx context.Context, session Session) error
-	GetSessionByAccessToken(ctx context.Context, accessToken string) (Session, error)
+	CreateSession(ctx context.Context, session DatabaseSessionEntry) (DatabaseSessionEntry, error)
+	UpdateSession(ctx context.Context, params DatabaseUpdateSessionEntryParams) error
+	GetSessionByRefreshToken(ctx context.Context, refreshToken string) (DatabaseSessionEntry, error)
+	GetSessionByAccessToken(ctx context.Context, accessToken string) (DatabaseSessionEntry, error)
 }
 
 // Options configure Morfo

@@ -36,5 +36,15 @@ func renderJSON(w http.ResponseWriter, status int, value any) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write(bytes)
+	_, _ = w.Write(bytes)
+}
+
+func toStringArr[T ~string](arr []T) []string {
+	result := make([]string, len(arr))
+
+	for i, v := range arr {
+		result[i] = string(v)
+	}
+
+	return result
 }

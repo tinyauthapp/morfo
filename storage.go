@@ -1,17 +1,57 @@
 package morfo
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
-type ConsentEntry struct {
+type DatabaseGetConsentEntryParams struct {
+	ClientID string
+	UserID   string
+}
+
+type DatabaseUpsertConsentEntryParams struct {
+	ClientID string
+	UserID   string
+	Scope    string
+}
+
+type DatabaseConsentEntry struct {
+	ClientID  string
+	UserID    string
+	Scope     string
+	CreatedAt int64
+}
+
+type DatabaseSessionEntry struct {
+	Subject            string
+	AccessTokenHash    string
+	RefreshTokenHash   string
+	AccessTokenExpiry  int64
+	RefreshTokenExpiry int64
+	Scope              string
+	ClientID           string
+	Nonce              string
+	UserInfoJSON       string
+}
+
+type DatabaseUpdateSessionEntryParams struct {
+	Subject            string
+	AccessTokenHash    string
+	RefreshTokenHash   string
+	AccessTokenExpiry  int64
+	RefreshTokenExpiry int64
+}
+
+type consentEntry struct {
 	Scope     []Scope
 	CreatedAt time.Time
 }
 
-type Session struct {
+type session struct {
 	Subject            string
 	AccessTokenHash    string
 	RefreshTokenHash   string
@@ -23,12 +63,20 @@ type Session struct {
 	UserInfo           UserInfoResponse
 }
 
-func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInformation) (ConsentEntry, error) {
-	entry, err := morfo.storage.GetConsent(r.Context(), client.ClientID, user.UserID)
+func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInformation) (consentEntry, error) {
+	entry, err := morfo.storage.GetConsent(r.Context(), DatabaseGetConsentEntryParams{
+		ClientID: client.ClientID,
+		UserID:   user.UserID,
+	})
 	if err != nil {
-		return ConsentEntry{}, fmt.Errorf("failed to get consent entry: %w", err)
+		return consentEntry{}, fmt.Errorf("failed to get consent entry: %w", err)
 	}
-	return entry, nil
+	return consentEntry{
+		Scope: dedup[Scope](entry.Scope, " ", func(p Scope) bool {
+			return true
+		}),
+		CreatedAt: time.Unix(entry.CreatedAt, 0),
+	}, nil
 }
 
 func (morfo *Morfo) deleteSession(r *http.Request, sub string) error {
@@ -40,55 +88,125 @@ func (morfo *Morfo) deleteSession(r *http.Request, sub string) error {
 }
 
 func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInformation, req authorizeRequest) error {
-	err := morfo.storage.UpsertConsent(r.Context(), client.ClientID, user.UserID, req.Scope)
+	err := morfo.storage.UpsertConsent(r.Context(), DatabaseUpsertConsentEntryParams{
+		ClientID: client.ClientID,
+		UserID:   user.UserID,
+		Scope:    req.Scope,
+	})
 	if err != nil {
 		return fmt.Errorf("failed to upsert context: %w", err)
 	}
 	return nil
 }
 
-func (morfo *Morfo) createSession(r *http.Request, params Session) error {
-	_, err := morfo.storage.CreateSession(r.Context(), params)
+func (morfo *Morfo) createSession(r *http.Request, ses session) error {
+	databaseEntry := DatabaseSessionEntry{
+		Subject:            ses.Subject,
+		AccessTokenHash:    ses.AccessTokenHash,
+		RefreshTokenHash:   ses.RefreshTokenHash,
+		AccessTokenExpiry:  ses.AccessTokenExpiry.UTC().Unix(),
+		RefreshTokenExpiry: ses.RefreshTokenExpiry.UTC().Unix(),
+		Scope:              strings.Join(toStringArr[Scope](ses.Scope), " "),
+		ClientID:           ses.ClientID,
+		Nonce:              ses.Nonce,
+	}
+
+	userinfo, err := json.Marshal(ses.UserInfo)
+	if err != nil {
+		return fmt.Errorf("failed to marshal user info: %w", err)
+	}
+
+	databaseEntry.UserInfoJSON = string(userinfo)
+
+	_, err = morfo.storage.CreateSession(r.Context(), databaseEntry)
 	if err != nil {
 		return fmt.Errorf("failed to create session: %w", err)
 	}
+
 	return nil
 }
 
-func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken string, clientID string) (Session, error) {
+func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken string, clientID string) (session, error) {
 	entry, err := morfo.storage.GetSessionByRefreshToken(r.Context(), sha256(refreshToken))
 	if err != nil {
-		return Session{}, fmt.Errorf("failed to get session by refresh token: %w", err)
+		return session{}, fmt.Errorf("failed to get session by refresh token: %w", err)
 	}
 
-	if time.Now().After(entry.AccessTokenExpiry) {
-		return Session{}, ErrorInvalidGrant
+	ses := session{
+		Subject:            entry.Subject,
+		AccessTokenHash:    entry.AccessTokenHash,
+		RefreshTokenHash:   entry.RefreshTokenHash,
+		AccessTokenExpiry:  time.Unix(entry.AccessTokenExpiry, 0),
+		RefreshTokenExpiry: time.Unix(entry.RefreshTokenExpiry, 0),
+		Scope: dedup[Scope](entry.Scope, " ", func(p Scope) bool {
+			return true
+		}),
+		ClientID: clientID,
+		Nonce:    entry.Nonce,
 	}
 
-	if entry.ClientID != clientID {
-		return Session{}, ErrorInvalidClient
+	if ses.ClientID != clientID {
+		return session{}, ErrorInvalidClient
 	}
 
-	return entry, nil
+	if time.Now().After(ses.RefreshTokenExpiry) {
+		return session{}, ErrorInvalidGrant
+	}
+
+	var userinfo UserInfoResponse
+	err = json.Unmarshal([]byte(entry.UserInfoJSON), &userinfo)
+	if err != nil {
+		return session{}, fmt.Errorf("failed to unmarshal user info: %w", err)
+	}
+
+	ses.UserInfo = userinfo
+	return ses, nil
 }
 
-func (morfo *Morfo) updateSession(r *http.Request, params Session) error {
-	err := morfo.storage.UpdateSession(r.Context(), params)
+func (morfo *Morfo) updateSession(r *http.Request, ses session) error {
+	err := morfo.storage.UpdateSession(r.Context(), DatabaseUpdateSessionEntryParams{
+		Subject:            ses.Subject,
+		AccessTokenHash:    ses.AccessTokenHash,
+		RefreshTokenHash:   ses.RefreshTokenHash,
+		AccessTokenExpiry:  ses.AccessTokenExpiry.UTC().Unix(),
+		RefreshTokenExpiry: ses.RefreshTokenExpiry.UTC().Unix(),
+	})
 	if err != nil {
 		return fmt.Errorf("failed to update session: %w", err)
 	}
 	return nil
 }
 
-func (morfo *Morfo) getSessionByAccessToken(r *http.Request, accessToken string) (Session, error) {
+func (morfo *Morfo) getSessionByAccessToken(r *http.Request, accessToken string) (session, error) {
 	entry, err := morfo.storage.GetSessionByAccessToken(r.Context(), sha256(accessToken))
 	if err != nil {
-		return Session{}, fmt.Errorf("failed to get session by access token: %w", err)
+		return session{}, fmt.Errorf("failed to get session by access token: %w", err)
 	}
 
-	if time.Now().After(entry.AccessTokenExpiry) {
-		return Session{}, ErrorInvalidGrant
+	ses := session{
+		Subject:            entry.Subject,
+		AccessTokenHash:    entry.AccessTokenHash,
+		RefreshTokenHash:   entry.RefreshTokenHash,
+		AccessTokenExpiry:  time.Unix(entry.AccessTokenExpiry, 0),
+		RefreshTokenExpiry: time.Unix(entry.RefreshTokenExpiry, 0),
+		Scope: dedup[Scope](entry.Scope, " ", func(p Scope) bool {
+			return true
+		}),
+		ClientID: entry.ClientID,
+		Nonce:    entry.Nonce,
 	}
 
-	return entry, nil
+	if time.Now().After(ses.AccessTokenExpiry) {
+		return session{}, ErrorInvalidGrant
+	}
+
+	var userinfo UserInfoResponse
+	err = json.Unmarshal([]byte(entry.UserInfoJSON), &userinfo)
+	if err != nil {
+		return session{}, fmt.Errorf("failed to unmarshal user info: %w", err)
+	}
+
+	ses.UserInfo = userinfo
+
+	return ses, nil
 }
