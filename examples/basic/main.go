@@ -15,14 +15,17 @@ import (
 	"github.com/tinyauthapp/morfo"
 )
 
+// The issuer is the root URL of the IdP
 const issuer = "https://localhost:3000"
 
+// A simple client, your app could fetch it from configuration or a database
+// but keep in mind that for now, Morfo only supports a pre-configured list
+// of clients.
 var clients = []morfo.Client{
 	{
 		ClientID:            "client1",
 		ClientSecret:        "secret1",
 		TrustedRedirectURIs: []string{"http://tinyauth.127.0.0.1.sslip.io:8000/api/oauth/callback/morfo"},
-		Name:                "Client 1",
 	},
 }
 
@@ -33,12 +36,16 @@ func main() {
 		Issuer: issuer,
 		Logger: log,
 
-		// Morfo will generate in-memory keys if we don't specify a path or contents
+		// Providing empty structs (these can be omitted they are here
+		// for documentation purposes) will result in in-memory keys
+		// being generated.
 		PrivateKey: morfo.CryptoKey{},
 		PublicKey:  morfo.CryptoKey{},
 
 		TokenExpiry: time.Hour,
 		Clients:     clients,
+
+		// The other values are not explicitly set so, Morfo will just enable all features
 		Scopes: []morfo.Scope{
 			morfo.ScopeOpenID,
 			morfo.ScopeEmail,
@@ -57,6 +64,8 @@ func main() {
 			Sub: new(subHelper),
 		},
 
+		// Usually, you would want an interface wrapping your Cache and Database of
+		// choice.
 		Cache:   newCache(),
 		Storage: newStorage(),
 	})
@@ -68,6 +77,8 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// We only register the minimum required endpoints for a
+	// functional IdP
 	mux.HandleFunc("/authorize", m.BeginAuthorizationHandler)
 	mux.HandleFunc("/authorize-complete", m.CompleteAuthorizationHandler)
 	mux.HandleFunc("/token", m.TokenHandler)
@@ -83,6 +94,8 @@ func main() {
 		Addr:    ":3000",
 		Handler: mux,
 		TLSConfig: &tls.Config{
+			// We need to run on TLS since the OpenID Connect specification
+			// requires an HTTPS server
 			Certificates: []tls.Certificate{cert},
 		},
 	}

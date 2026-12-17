@@ -7,6 +7,11 @@ import (
 	"github.com/tinyauthapp/morfo"
 )
 
+// An extremely simple implementation of an in-memory
+// store that implements the required Morfo interface.
+// If you are interested in a more feature-rich one,
+// either use Redis or https://github.com/tinyauthapp/tinyauth/blob/main/pkg/cache/cache_store.go
+
 type cacheEntry struct {
 	expiresAt time.Time
 	bytes     []byte

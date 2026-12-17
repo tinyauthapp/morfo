@@ -9,6 +9,10 @@ import (
 	"github.com/tinyauthapp/morfo"
 )
 
+// Very, very doubtful if you can call this...thing
+// a storage but, it implements the Morfo interface
+// so it's good enough.
+
 type storage struct {
 	cmu sync.RWMutex
 	smu sync.RWMutex
