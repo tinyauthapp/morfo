@@ -1,0 +1,18 @@
+services:
+  tinyauth:
+    image: ghcr.io/tinyauthapp/tinyauth:nightly
+    network_mode: host
+    environment:
+      - TINYAUTH_SERVER_PORT=8000
+      - TINYAUTH_LOG_LEVEL=trace
+      - TINYAUTH_APPURL=http://tinyauth.127.0.0.1.sslip.io:8000
+      - TINYAUTH_AUTH_SUBDOMAINSENABLED=false
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_CLIENTID=client1
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_CLIENTSECRET=secret1
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_AUTHURL=https://localhost:3000/authorize
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_TOKENURL=https://localhost:3000/token
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_USERINFOURL=https://localhost:3000/userinfo
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_REDIRECTURL=http://tinyauth.127.0.0.1.sslip.io:8000/api/oauth/callback/morfo
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_SCOPES=openid profile email
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_NAME=Morfo
+      - TINYAUTH_OAUTH_PROVIDERS_MORFO_INSECURE=true
