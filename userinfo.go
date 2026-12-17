@@ -38,13 +38,13 @@ type UserInfoClaims struct {
 	Groups              jwt.ClaimStrings      `json:"groups,omitempty"`
 }
 
-type UserInfoResponse struct {
+type userInfoResponse struct {
 	UserInfoClaims
 	Subject   string `json:"sub,omitempty"`
 	UpdatedAt int64  `json:"updated_at,omitempty"`
 }
 
-func (u UserInfoResponse) ToClaims() UserInfoClaims {
+func (u userInfoResponse) ToClaims() UserInfoClaims {
 	return u.UserInfoClaims
 }
 
@@ -55,8 +55,8 @@ type scopedUserInfoResponseParams struct {
 	updatedAt time.Time
 }
 
-func scopedUserinfoResponse(params scopedUserInfoResponseParams) UserInfoResponse {
-	userinfo := UserInfoResponse{
+func scopedUserinfoResponse(params scopedUserInfoResponseParams) userInfoResponse {
+	userinfo := userInfoResponse{
 		Subject:   params.sub,
 		UpdatedAt: params.updatedAt.Unix(),
 	}

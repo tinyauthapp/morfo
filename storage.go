@@ -60,7 +60,7 @@ type session struct {
 	Scope              []Scope
 	ClientID           string
 	Nonce              string
-	UserInfo           UserInfoResponse
+	UserInfo           userInfoResponse
 }
 
 func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInformation) (consentEntry, error) {
@@ -153,7 +153,7 @@ func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken strin
 		return session{}, ErrorInvalidGrant
 	}
 
-	var userinfo UserInfoResponse
+	var userinfo userInfoResponse
 	err = json.Unmarshal([]byte(entry.UserInfoJSON), &userinfo)
 	if err != nil {
 		return session{}, fmt.Errorf("failed to unmarshal user info: %w", err)
@@ -200,7 +200,7 @@ func (morfo *Morfo) getSessionByAccessToken(r *http.Request, accessToken string)
 		return session{}, ErrorInvalidGrant
 	}
 
-	var userinfo UserInfoResponse
+	var userinfo userInfoResponse
 	err = json.Unmarshal([]byte(entry.UserInfoJSON), &userinfo)
 	if err != nil {
 		return session{}, fmt.Errorf("failed to unmarshal user info: %w", err)
