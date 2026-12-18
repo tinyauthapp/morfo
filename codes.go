@@ -104,7 +104,7 @@ func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub s
 		if req.CodeChallengeMethod == "S256" {
 			entry.CodeChallenge = req.CodeChallenge
 		} else {
-			entry.CodeChallenge = pkceS256(req.CodeChallenge)
+			entry.CodeChallenge = sha256(req.CodeChallenge)
 			morfo.log.Warn("Using plain PKCE code challenge is not recommended, consider switching to S256", "client", req.ClientID)
 		}
 	}

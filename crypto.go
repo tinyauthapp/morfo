@@ -25,7 +25,7 @@ func cryptoRandString(length int) string {
 func sha256(token string) string {
 	hasher := cryptoHash256.New()
 	hasher.Write([]byte(token))
-	return base64.URLEncoding.EncodeToString(hasher.Sum(nil))
+	return base64.RawURLEncoding.EncodeToString(hasher.Sum(nil))
 }
 
 func parsePrivateKey(key []byte) (*rsa.PrivateKey, error) {
@@ -189,16 +189,11 @@ func setupKeys(privateMeta CryptoKey, publicMeta CryptoKey) (*rsa.PrivateKey, *r
 	return private, public, nil
 }
 
-func pkceS256(verifier string) string {
-	sum := cryptoHash256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
-}
-
 func validatePKCE(codeChallenge string, codeVerifier string) bool {
 	if codeChallenge == "" {
 		return codeVerifier == ""
 	}
-	return codeVerifier != "" && subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(pkceS256(codeVerifier))) == 1
+	return codeVerifier != "" && subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(sha256(codeVerifier))) == 1
 }
 
 func createJWK(publicKey *rsa.PublicKey) ([]byte, error) {
