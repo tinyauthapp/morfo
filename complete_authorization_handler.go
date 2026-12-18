@@ -98,8 +98,9 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 	}
 
 	sub, err := morfo.helpers.Sub(SubOptions{
-		User:   user,
-		Client: client,
+		Request: r,
+		User:    user,
+		Client:  client,
 	})
 	if err != nil || sub == "" {
 		morfo.authorizeError(w, r, authorizeErrorParams{

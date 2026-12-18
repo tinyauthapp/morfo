@@ -86,8 +86,9 @@ func (s SubjectType) String() string {
 
 // SubOptions is the info Morfo gives to the consumer in order to get a new sub
 type SubOptions struct {
-	User   UserInformation
-	Client Client
+	Request *http.Request
+	User    UserInformation
+	Client  Client
 }
 
 // LogoutOptions lets the host identify the local session and clear its cookie before redirect.

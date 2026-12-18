@@ -79,8 +79,9 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 		if user.Authenticated {
 			sub, err := morfo.helpers.Sub(SubOptions{
-				User:   user,
-				Client: client,
+				Request: r,
+				User:    user,
+				Client:  client,
 			})
 
 			if err != nil {
