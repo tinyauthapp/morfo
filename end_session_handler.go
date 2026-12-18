@@ -18,6 +18,10 @@ const (
 	LogoutNoInfo         LogoutReason = "no_info"
 )
 
+func (l LogoutReason) String() string {
+	return string(l)
+}
+
 type LogoutScreenParams struct {
 	Reason LogoutReason
 }
