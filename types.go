@@ -108,11 +108,9 @@ type UserInformation struct {
 	Claims UserInfoClaims `json:"claims"`
 }
 
-// Handler is the generic interface the consumers implement to handle different
-// kind of non-spec responses
-type Handler[T any] interface {
-	Handle(w http.ResponseWriter, r *http.Request, val T)
-}
+// Handler is the type that consumers implement to have different kinds
+// of non-spec responses
+type Handler[T any] func(w http.ResponseWriter, r *http.Request, params T)
 
 // Handlers defines different handlers required by Morfo
 type Handlers struct {
@@ -124,11 +122,9 @@ type Handlers struct {
 	Logout Handler[LogoutScreenParams]
 }
 
-// Provider is the generic interface the consumers implement to provider
+// Provider is the type the consumers implement to provider
 // data to the IdP on each request
-type Provider[T any] interface {
-	Provide(r *http.Request) (T, error)
-}
+type Provider[T any] func(r *http.Request) (T, error)
 
 // Providers provides the IdP with different request-based utilities
 type Providers struct {
@@ -137,9 +133,7 @@ type Providers struct {
 }
 
 // Helper is a helper that the IdP invokes when it needs "help" from the consumer
-type Helper[I any, O any] interface {
-	Help(I) (O, error)
-}
+type Helper[I any, O any] func(I) (O, error)
 
 // Helpers provides the IdP with non-request related helpers
 type Helpers struct {

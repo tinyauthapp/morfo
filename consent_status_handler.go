@@ -13,7 +13,7 @@ func (morfo *Morfo) ConsentStatusHandler(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 
-	user, err := morfo.providers.User.Provide(r)
+	user, err := morfo.providers.User(r)
 
 	if err != nil {
 		renderJSON(w, http.StatusOK, consentStatusResponse{false})

@@ -109,7 +109,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	user, err := morfo.providers.User.Provide(r)
+	user, err := morfo.providers.User(r)
 
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
@@ -204,7 +204,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	morfo.handlers.Authorize.Handle(w, r, values)
+	morfo.handlers.Authorize(w, r, values)
 }
 
 func resolveAuthorizeRequest(r *http.Request) (authorizeRequest, error) {

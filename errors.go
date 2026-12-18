@@ -90,6 +90,6 @@ func (morfo *Morfo) authorizeError(w http.ResponseWriter, r *http.Request, param
 		return
 	}
 
-	morfo.handlers.Error.Handle(w, r, *params.public)
+	morfo.handlers.Error(w, r, *params.public)
 	return
 }

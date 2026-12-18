@@ -53,15 +53,15 @@ func main() {
 		},
 
 		Handlers: morfo.Handlers{
-			Error:     new(errorHandler),
-			Authorize: new(authorizeHandler),
-			Logout:    new(logoutHandler),
+			Error:     handleError,
+			Authorize: handleAuthorize,
+			Logout:    handleLogout,
 		},
 		Providers: morfo.Providers{
-			User: new(userProvider),
+			User: provideUser,
 		},
 		Helpers: morfo.Helpers{
-			Sub: new(subHelper),
+			Sub: provideSub,
 		},
 
 		// Usually, you would want an interface wrapping your Cache and Database of

@@ -44,7 +44,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			morfo.log.Error("Failed to decode ID token", "error", err)
-			morfo.handlers.Error.Handle(w, r, LocalError{
+			morfo.handlers.Error(w, r, LocalError{
 				Description: "Invalid ID token",
 				Status:      http.StatusBadRequest,
 			})
@@ -63,29 +63,29 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 		client, known := morfo.clients[req.ClientID]
 		if !known || !slices.Contains(aud, req.ClientID) {
 			morfo.log.Error("Invalid client ID", "client_id", req.ClientID)
-			morfo.handlers.Error.Handle(w, r, LocalError{
+			morfo.handlers.Error(w, r, LocalError{
 				Description: "Invalid client ID",
 				Status:      http.StatusBadRequest,
 			})
 			return
 		}
 
-		user, err := morfo.providers.User.Provide(r)
+		user, err := morfo.providers.User(r)
 		if err != nil {
 			morfo.log.Error("Failed to resolve user", "error", err)
-			morfo.handlers.Error.Handle(w, r, LocalError{Description: "Failed to resolve user", Status: http.StatusInternalServerError})
+			morfo.handlers.Error(w, r, LocalError{Description: "Failed to resolve user", Status: http.StatusInternalServerError})
 			return
 		}
 
 		if user.Authenticated {
-			sub, err := morfo.helpers.Sub.Help(SubOptions{
+			sub, err := morfo.helpers.Sub(SubOptions{
 				User:   user,
 				Client: client,
 			})
 
 			if err != nil {
 				morfo.log.Error("Failed to help sub session", "error", err)
-				morfo.handlers.Error.Handle(w, r, LocalError{
+				morfo.handlers.Error(w, r, LocalError{
 					Description: "Failed to help sub session",
 					Status:      http.StatusInternalServerError,
 				})
@@ -94,7 +94,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 			if subtle.ConstantTimeCompare([]byte(idToken.Subject), []byte(sub)) != 1 {
 				morfo.log.Error("Invalid subject", "subject", sub)
-				morfo.handlers.Error.Handle(w, r, LocalError{
+				morfo.handlers.Error(w, r, LocalError{
 					Description: "Invalid subject",
 					Status:      http.StatusBadRequest,
 				})
@@ -106,7 +106,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			morfo.log.Error("Failed to delete session", "error", err)
-			morfo.handlers.Error.Handle(w, r, LocalError{
+			morfo.handlers.Error(w, r, LocalError{
 				Description: "Failed to delete session",
 				Status:      http.StatusInternalServerError,
 			})
@@ -118,7 +118,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 	if req.PostLogoutRedirectURI != "" {
 		if !ok {
-			morfo.handlers.Logout.Handle(w, r, LogoutScreenParams{
+			morfo.handlers.Logout(w, r, LogoutScreenParams{
 				Reason: LogoutNoClient,
 			})
 			return
@@ -126,7 +126,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 		if !slices.Contains(client.TrustedPostLogoutRedirectURIs, req.PostLogoutRedirectURI) {
 			morfo.log.Warn("Post logout redirect URI not trusted")
-			morfo.handlers.Logout.Handle(w, r, LogoutScreenParams{
+			morfo.handlers.Logout(w, r, LogoutScreenParams{
 				Reason: LogoutPLRUNotTrusted,
 			})
 			return
@@ -136,14 +136,14 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 
 		if err != nil {
 			morfo.log.Error("Failed to parse post logout redirect URI", "error", err)
-			morfo.handlers.Logout.Handle(w, r, LogoutScreenParams{
+			morfo.handlers.Logout(w, r, LogoutScreenParams{
 				Reason: LogoutPLRUInvalid,
 			})
 			return
 		}
 
 		if morfo.helpers.Logout != nil {
-			_, err = morfo.helpers.Logout.Help(LogoutOptions{Request: r, ResponseWriter: w})
+			_, err = morfo.helpers.Logout(LogoutOptions{Request: r, ResponseWriter: w})
 			if err != nil {
 				morfo.log.Warn("Failed to logout non-morfo session", "error", err)
 			}
@@ -159,7 +159,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	morfo.handlers.Logout.Handle(w, r, LogoutScreenParams{
+	morfo.handlers.Logout(w, r, LogoutScreenParams{
 		Reason: LogoutNoInfo,
 	})
 }

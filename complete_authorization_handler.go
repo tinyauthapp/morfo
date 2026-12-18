@@ -9,16 +9,16 @@ import (
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		morfo.handlers.Error.Handle(w, r, LocalError{Description: "POST is required", Status: http.StatusMethodNotAllowed})
+		morfo.handlers.Error(w, r, LocalError{Description: "POST is required", Status: http.StatusMethodNotAllowed})
 		return
 	}
 
 	if err := http.NewCrossOriginProtection().Check(r); err != nil {
-		morfo.handlers.Error.Handle(w, r, LocalError{Description: "Cross-origin authorization is not allowed", Status: http.StatusForbidden})
+		morfo.handlers.Error(w, r, LocalError{Description: "Cross-origin authorization is not allowed", Status: http.StatusForbidden})
 		return
 	}
 
-	user, err := morfo.providers.User.Provide(r)
+	user, err := morfo.providers.User(r)
 	if err != nil || !user.Authenticated || user.UserID == "" {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     err,
@@ -97,7 +97,7 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	sub, err := morfo.helpers.Sub.Help(SubOptions{
+	sub, err := morfo.helpers.Sub(SubOptions{
 		User:   user,
 		Client: client,
 	})
