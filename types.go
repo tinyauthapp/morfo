@@ -156,7 +156,7 @@ type Cache interface {
 type Storage interface {
 	GetConsent(ctx context.Context, params DatabaseGetConsentEntryParams) (DatabaseConsentEntry, error)
 	UpsertConsent(ctx context.Context, params DatabaseUpsertConsentEntryParams) error
-	DeleteSession(ctx context.Context, sub string) error
+	DeleteSession(ctx context.Context, sid string) error
 	CreateSession(ctx context.Context, session DatabaseSessionEntry) (DatabaseSessionEntry, error)
 	UpdateSession(ctx context.Context, params DatabaseUpdateSessionEntryParams) error
 	GetSessionByRefreshToken(ctx context.Context, refreshToken string) (DatabaseSessionEntry, error)

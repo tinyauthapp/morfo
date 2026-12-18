@@ -36,6 +36,7 @@ type tokenResponse struct {
 func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
+
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		renderJSON(w, http.StatusMethodNotAllowed, tokenErrorResponse{ErrorInvalidRequest.Error()})
@@ -88,7 +89,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			reuse, err := morfo.getUsedCode(codeHash)
 
 			if reuse != nil && reuse.ClientID == client.ClientID {
-				err = morfo.deleteSession(r, reuse.Sub)
+				err = morfo.deleteSession(r, reuse.SessionID)
 				if err != nil {
 					morfo.log.Error("Failed to delete session after code reuse", "error", err)
 				}
@@ -104,7 +105,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 			return
 		}
-		if err := morfo.markCodeUsed(codeHash, entry.Subject, entry.ClientID); err != nil {
+		if err := morfo.markCodeUsed(codeHash, entry.SessionID, entry.ClientID); err != nil {
 			morfo.log.Warn("Failed to mark code used", "error", err)
 		}
 
@@ -138,6 +139,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		refreshTokenExpiry := t.Add(2 * morfo.tokenExpiry)
 
 		err = morfo.createSession(r, session{
+			SessionID:          entry.SessionID,
 			Subject:            entry.Subject,
 			AccessTokenHash:    sha256(accessToken),
 			RefreshTokenHash:   sha256(refreshToken),

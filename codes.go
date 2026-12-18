@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"uuid"
 )
 
 type cacheStoreType string
@@ -21,8 +22,8 @@ func (c cacheStoreType) to(i string) string {
 }
 
 type usedCodeEntry struct {
-	Sub      string
-	ClientID string
+	SessionID string
+	ClientID  string
 }
 
 //func (c cacheStoreType) from(i string) string {
@@ -75,6 +76,7 @@ func readAuthorizeTicket(ticket string, read func(string) ([]byte, error)) (*aut
 }
 
 type authorizeCodeEntry struct {
+	SessionID     string
 	Hash          string          `json:"hash"`
 	Scope         []Scope         `json:"scope"`
 	RedirectURI   string          `json:"redirect_uri"`
@@ -87,9 +89,11 @@ type authorizeCodeEntry struct {
 
 func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub string) (string, error) {
 	code := cryptoRandString(32)
+	sid := uuid.New().String()
 
 	entry := authorizeCodeEntry{
-		Hash: sha256(code),
+		SessionID: sid,
+		Hash:      sha256(code),
 		Scope: dedup[Scope](req.Scope, " ", func(p Scope) bool {
 			return true
 		}),
@@ -158,9 +162,9 @@ func (morfo *Morfo) getUsedCode(hash string) (*usedCodeEntry, error) {
 	return &used, nil
 }
 
-func (morfo *Morfo) markCodeUsed(hash, sub, clientID string) error {
+func (morfo *Morfo) markCodeUsed(hash, sessionID, clientID string) error {
 	bytes, err := json.Marshal(&usedCodeEntry{
-		Sub: sub, ClientID: clientID,
+		SessionID: sessionID, ClientID: clientID,
 	})
 	if err != nil {
 		return fmt.Errorf("error marshalling authorize ticket: %w", err)
