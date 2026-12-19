@@ -105,9 +105,6 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 			return
 		}
-		if err := morfo.markCodeUsed(codeHash, entry.SessionID, entry.ClientID); err != nil {
-			morfo.log.Warn("Failed to mark code used", "error", err)
-		}
 
 		t := time.Now()
 		scopedUserInfo := scopedUserinfoResponse(scopedUserInfoResponseParams{
@@ -156,6 +153,10 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			morfo.log.Error("Failed to create session", "error", err)
 			renderJSON(w, http.StatusInternalServerError, tokenErrorResponse{ErrorServerError.Error()})
 			return
+		}
+
+		if err := morfo.markCodeUsed(codeHash, entry.SessionID, entry.ClientID); err != nil {
+			morfo.log.Warn("Failed to mark code used", "error", err)
 		}
 
 		renderJSON(w, http.StatusOK, tokenResponse{
