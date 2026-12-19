@@ -124,6 +124,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			sub:       entry.Subject,
 			claims:    scopedUserInfo.ToClaims(),
 			createdAt: t,
+			sessionID: entry.SessionID,
 		})
 
 		if err != nil {
@@ -187,6 +188,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			sub:       entry.Subject,
 			claims:    entry.UserInfo.ToClaims(),
 			createdAt: t,
+			sessionID: entry.SessionID,
 		})
 
 		if err != nil {

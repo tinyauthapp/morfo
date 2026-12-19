@@ -24,8 +24,9 @@ func (t TokenType) String() string {
 type idTokenClaims struct {
 	jwt.RegisteredClaims
 	UserInfoClaims
-	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
-	Nonce    string           `json:"nonce,omitempty"`
+	AuthTime  *jwt.NumericDate `json:"auth_time,omitempty"`
+	Nonce     string           `json:"nonce,omitempty"`
+	SessionID string           `json:"sid,omitempty"`
 }
 
 type createIDTokenParams struct {
@@ -35,6 +36,7 @@ type createIDTokenParams struct {
 	sub       string
 	claims    UserInfoClaims
 	createdAt time.Time
+	sessionID string
 }
 
 func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
@@ -70,6 +72,7 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 		IssuedAt:       jwt.NewNumericDate(params.createdAt),
 		ExpiresAt:      jwt.NewNumericDate(expiresAt),
 		Nonce:          params.nonce,
+		SessionID:      params.sessionID,
 	}
 
 	if params.authTime != nil {

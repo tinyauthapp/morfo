@@ -107,7 +107,7 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		err = morfo.deleteSession(r, idToken.Subject)
+		err = morfo.deleteSession(r, idToken.SessionID)
 
 		if err != nil {
 			morfo.log.Error("Failed to delete session", "error", err)

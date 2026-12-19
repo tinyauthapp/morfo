@@ -169,7 +169,6 @@ func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken strin
 
 func (morfo *Morfo) updateSession(r *http.Request, ses session) error {
 	err := morfo.storage.UpdateSession(r.Context(), DatabaseUpdateSessionEntryParams{
-
 		SessionID:          ses.SessionID,
 		AccessTokenHash:    ses.AccessTokenHash,
 		RefreshTokenHash:   ses.RefreshTokenHash,
