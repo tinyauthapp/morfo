@@ -11,6 +11,7 @@ type Client struct {
 	TrustedPostLogoutRedirectURIs []string
 	SkipConsent                   bool
 	Name                          string
+	SectorIdentifier              string
 }
 
 func (c Client) validate() error {
