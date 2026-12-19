@@ -143,7 +143,7 @@ type Helpers struct {
 }
 
 // Cache provides the IdP with a cache-store
-// Could be Redis, a go map or whatever
+// Reads must observe completed writes across all instances sharing the cache.
 type Cache interface {
 	Store(key string, bytes []byte, ttl time.Duration) error
 	Load(key string) ([]byte, error)
@@ -156,6 +156,7 @@ type Cache interface {
 type Storage interface {
 	GetConsent(ctx context.Context, params DatabaseGetConsentEntryParams) (DatabaseConsentEntry, error)
 	UpsertConsent(ctx context.Context, params DatabaseUpsertConsentEntryParams) error
+	// DeleteSession is idempotent: the session may already be absent.
 	DeleteSession(ctx context.Context, sid string) error
 	CreateSession(ctx context.Context, session DatabaseSessionEntry) (DatabaseSessionEntry, error)
 	UpdateSession(ctx context.Context, params DatabaseUpdateSessionEntryParams) error

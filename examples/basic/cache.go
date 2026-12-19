@@ -19,7 +19,7 @@ type cacheEntry struct {
 
 type cache struct {
 	kv map[string]cacheEntry
-	mu sync.RWMutex
+	mu sync.Mutex
 }
 
 func newCache() *cache {
@@ -51,8 +51,8 @@ func (c *cache) Store(k string, v []byte, ttl time.Duration) error {
 }
 
 func (c *cache) Load(k string) ([]byte, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	v := c.getCallback(k)
 	if v == nil {
 		return nil, morfo.CacheErrorNotFound
@@ -68,8 +68,8 @@ func (c *cache) Delete(k string) error {
 }
 
 func (c *cache) Consume(k string) ([]byte, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	bytes := c.getCallback(k)
 	if bytes == nil {
 		return nil, morfo.CacheErrorNotFound
