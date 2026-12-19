@@ -27,6 +27,7 @@ type DatabaseConsentEntry struct {
 }
 
 type DatabaseSessionEntry struct {
+	SessionID          string
 	Subject            string
 	AccessTokenHash    string
 	RefreshTokenHash   string
@@ -39,7 +40,7 @@ type DatabaseSessionEntry struct {
 }
 
 type DatabaseUpdateSessionEntryParams struct {
-	Subject            string
+	SessionID          string
 	AccessTokenHash    string
 	RefreshTokenHash   string
 	AccessTokenExpiry  int64
@@ -52,6 +53,7 @@ type consentEntry struct {
 }
 
 type session struct {
+	SessionID          string
 	Subject            string
 	AccessTokenHash    string
 	RefreshTokenHash   string
@@ -79,8 +81,8 @@ func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInf
 	}, nil
 }
 
-func (morfo *Morfo) deleteSession(r *http.Request, sub string) error {
-	err := morfo.storage.DeleteSession(r.Context(), sub)
+func (morfo *Morfo) deleteSession(r *http.Request, sid string) error {
+	err := morfo.storage.DeleteSession(r.Context(), sid)
 	if err != nil {
 		return fmt.Errorf("failed to delete session: %w", err)
 	}
@@ -101,6 +103,7 @@ func (morfo *Morfo) upsertContext(r *http.Request, client Client, user UserInfor
 
 func (morfo *Morfo) createSession(r *http.Request, ses session) error {
 	databaseEntry := DatabaseSessionEntry{
+		SessionID:          ses.SessionID,
 		Subject:            ses.Subject,
 		AccessTokenHash:    ses.AccessTokenHash,
 		RefreshTokenHash:   ses.RefreshTokenHash,
@@ -133,6 +136,7 @@ func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken strin
 	}
 
 	ses := session{
+		SessionID:          entry.SessionID,
 		Subject:            entry.Subject,
 		AccessTokenHash:    entry.AccessTokenHash,
 		RefreshTokenHash:   entry.RefreshTokenHash,
@@ -165,7 +169,7 @@ func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken strin
 
 func (morfo *Morfo) updateSession(r *http.Request, ses session) error {
 	err := morfo.storage.UpdateSession(r.Context(), DatabaseUpdateSessionEntryParams{
-		Subject:            ses.Subject,
+		SessionID:          ses.SessionID,
 		AccessTokenHash:    ses.AccessTokenHash,
 		RefreshTokenHash:   ses.RefreshTokenHash,
 		AccessTokenExpiry:  ses.AccessTokenExpiry.UTC().Unix(),
@@ -184,6 +188,7 @@ func (morfo *Morfo) getSessionByAccessToken(r *http.Request, accessToken string)
 	}
 
 	ses := session{
+		SessionID:          entry.SessionID,
 		Subject:            entry.Subject,
 		AccessTokenHash:    entry.AccessTokenHash,
 		RefreshTokenHash:   entry.RefreshTokenHash,

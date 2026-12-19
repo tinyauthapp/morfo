@@ -69,11 +69,11 @@ func (s *storage) UpsertConsent(_ context.Context, params morfo.DatabaseUpsertCo
 	return nil
 }
 
-func (s *storage) DeleteSession(_ context.Context, sub string) error {
+func (s *storage) DeleteSession(_ context.Context, sid string) error {
 	s.smu.Lock()
 	defer s.smu.Unlock()
 	for idx, entry := range s.sessionEntries {
-		if entry.ClientID == sub {
+		if entry.SessionID == sid {
 			s.sessionEntries = append(s.sessionEntries[:idx], s.sessionEntries[idx+1:]...)
 		}
 	}
@@ -93,7 +93,7 @@ func (s *storage) UpdateSession(_ context.Context, params morfo.DatabaseUpdateSe
 	var entry *morfo.DatabaseSessionEntry
 	var idx int
 	for i, e := range s.sessionEntries {
-		if e.Subject == params.Subject {
+		if e.SessionID == params.SessionID {
 			entry = &e
 			idx = i
 			break

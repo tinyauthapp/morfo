@@ -116,21 +116,6 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
-	err = morfo.deleteSession(r, sub)
-	if err != nil {
-		morfo.authorizeError(w, r, authorizeErrorParams{
-			err:     err,
-			message: "Failed to delete old session",
-			callback: &authorizeErrorCallbackParams{
-				url:         req.RedirectURI,
-				err:         ErrorServerError,
-				description: "Could not create session",
-				state:       req.State,
-			},
-		})
-		return
-	}
-
 	code, err := morfo.createCode(*req, user, sub)
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"uuid"
 )
 
 type cacheStoreType string
@@ -14,6 +15,7 @@ const (
 	cacheTypeAuthorizeTicket   cacheStoreType = "authorize_ticket"
 	cacheTypeAuthorizationCode cacheStoreType = "authorization_code"
 	cacheTypeUsedCode          cacheStoreType = "used_code"
+	authorizationCodeTTL                      = time.Minute
 )
 
 func (c cacheStoreType) to(i string) string {
@@ -21,8 +23,16 @@ func (c cacheStoreType) to(i string) string {
 }
 
 type usedCodeEntry struct {
-	Sub      string
-	ClientID string
+	SessionID string
+	ClientID  string
+	Revoked   bool
+}
+
+func (used *usedCodeEntry) activeFor(code *authorizeCodeEntry) bool {
+	if used == nil || used.Revoked {
+		return false
+	}
+	return used.SessionID == code.SessionID && used.ClientID == code.ClientID
 }
 
 //func (c cacheStoreType) from(i string) string {
@@ -75,6 +85,7 @@ func readAuthorizeTicket(ticket string, read func(string) ([]byte, error)) (*aut
 }
 
 type authorizeCodeEntry struct {
+	SessionID     string
 	Hash          string          `json:"hash"`
 	Scope         []Scope         `json:"scope"`
 	RedirectURI   string          `json:"redirect_uri"`
@@ -87,9 +98,11 @@ type authorizeCodeEntry struct {
 
 func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub string) (string, error) {
 	code := cryptoRandString(32)
+	sid := uuid.New().String()
 
 	entry := authorizeCodeEntry{
-		Hash: sha256(code),
+		SessionID: sid,
+		Hash:      sha256(code),
 		Scope: dedup[Scope](req.Scope, " ", func(p Scope) bool {
 			return true
 		}),
@@ -114,7 +127,11 @@ func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub s
 		return "", fmt.Errorf("error marshalling authorize ticket: %w", err)
 	}
 
-	err = morfo.cache.Store(cacheTypeAuthorizationCode.to(entry.Hash), bytes, 1*time.Minute)
+	if err = morfo.storeUsedCode(entry.Hash, usedCodeEntry{SessionID: sid, ClientID: req.ClientID}); err != nil {
+		return "", err
+	}
+
+	err = morfo.cache.Store(cacheTypeAuthorizationCode.to(entry.Hash), bytes, authorizationCodeTTL)
 	if err != nil {
 		return "", fmt.Errorf("error adding code to cache: %v", err)
 	}
@@ -158,15 +175,13 @@ func (morfo *Morfo) getUsedCode(hash string) (*usedCodeEntry, error) {
 	return &used, nil
 }
 
-func (morfo *Morfo) markCodeUsed(hash, sub, clientID string) error {
-	bytes, err := json.Marshal(&usedCodeEntry{
-		Sub: sub, ClientID: clientID,
-	})
+func (morfo *Morfo) storeUsedCode(hash string, entry usedCodeEntry) error {
+	bytes, err := json.Marshal(entry)
 	if err != nil {
-		return fmt.Errorf("error marshalling authorize ticket: %w", err)
+		return fmt.Errorf("error marshalling used code: %w", err)
 	}
 
-	err = morfo.cache.Store(cacheTypeUsedCode.to(hash), bytes, 5*time.Minute)
+	err = morfo.cache.Store(cacheTypeUsedCode.to(hash), bytes, authorizationCodeTTL+5*time.Minute)
 	if err != nil {
 		return fmt.Errorf("error adding code to cache: %v", err)
 	}

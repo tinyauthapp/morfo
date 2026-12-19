@@ -1,6 +1,7 @@
 package morfo
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ type tokenResponse struct {
 func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
+
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		renderJSON(w, http.StatusMethodNotAllowed, tokenErrorResponse{ErrorInvalidRequest.Error()})
@@ -88,12 +90,16 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			reuse, err := morfo.getUsedCode(codeHash)
 
 			if reuse != nil && reuse.ClientID == client.ClientID {
-				err = morfo.deleteSession(r, reuse.Sub)
-				if err != nil {
-					morfo.log.Error("Failed to delete session after code reuse", "error", err)
+				if !reuse.Revoked {
+					reuse.Revoked = true
+					err = morfo.storeUsedCode(codeHash, *reuse)
 				}
-			} else if err != nil {
-				morfo.log.Error("Failed to get used code entries from cache", "error", err)
+				err = errors.Join(err, morfo.deleteCodeSession(r, reuse.SessionID))
+			}
+			if err != nil {
+				morfo.log.Error("Failed to process code reuse", "error", err)
+				renderJSON(w, http.StatusInternalServerError, tokenErrorResponse{ErrorServerError.Error()})
+				return
 			}
 
 			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
@@ -103,9 +109,6 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		if entry.ClientID != client.ClientID || req.RedirectURI != entry.RedirectURI || !validatePKCE(entry.CodeChallenge, req.CodeVerifier) {
 			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 			return
-		}
-		if err := morfo.markCodeUsed(codeHash, entry.Subject, entry.ClientID); err != nil {
-			morfo.log.Warn("Failed to mark code used", "error", err)
 		}
 
 		t := time.Now()
@@ -123,6 +126,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			sub:       entry.Subject,
 			claims:    scopedUserInfo.ToClaims(),
 			createdAt: t,
+			sessionID: entry.SessionID,
 		})
 
 		if err != nil {
@@ -138,6 +142,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		refreshTokenExpiry := t.Add(2 * morfo.tokenExpiry)
 
 		err = morfo.createSession(r, session{
+			SessionID:          entry.SessionID,
 			Subject:            entry.Subject,
 			AccessTokenHash:    sha256(accessToken),
 			RefreshTokenHash:   sha256(refreshToken),
@@ -152,6 +157,17 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			morfo.log.Error("Failed to create session", "error", err)
 			renderJSON(w, http.StatusInternalServerError, tokenErrorResponse{ErrorServerError.Error()})
+			return
+		}
+
+		used, err := morfo.getUsedCode(codeHash)
+		if err != nil || !used.activeFor(entry) {
+			if err := errors.Join(err, morfo.deleteCodeSession(r, entry.SessionID)); err != nil {
+				morfo.log.Error("Failed to confirm code exchange", "error", err)
+				renderJSON(w, http.StatusInternalServerError, tokenErrorResponse{ErrorServerError.Error()})
+				return
+			}
+			renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 			return
 		}
 
@@ -185,6 +201,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			sub:       entry.Subject,
 			claims:    entry.UserInfo.ToClaims(),
 			createdAt: t,
+			sessionID: entry.SessionID,
 		})
 
 		if err != nil {
@@ -221,6 +238,13 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
+}
+
+func (morfo *Morfo) deleteCodeSession(r *http.Request, sid string) error {
+	// Revocation must continue even if the request has been cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	return morfo.storage.DeleteSession(ctx, sid)
 }
 
 func getTokenRequest(r *http.Request) (tokenRequest, error) {
