@@ -16,25 +16,6 @@ func (morfo *Morfo) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
 	var token string
 
 	switch r.Method {
-	case http.MethodGet:
-		authHeader := r.Header.Get("Authorization")
-		typ, bearer, ok := strings.Cut(authHeader, " ")
-
-		if !ok {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
-
-		if strings.ToLower(typ) != "bearer" {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
-
-		token = bearer
 	case http.MethodPost:
 		contentType := r.Header.Get("Content-Type")
 		if contentType != "application/x-www-form-urlencoded" {
@@ -62,6 +43,25 @@ func (morfo *Morfo) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		token = accessToken
+	default:
+		authHeader := r.Header.Get("Authorization")
+		typ, bearer, ok := strings.Cut(authHeader, " ")
+
+		if !ok {
+			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
+				Error: ErrorInvalidRequest.Error(),
+			})
+			return
+		}
+
+		if strings.ToLower(typ) != "bearer" {
+			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
+				Error: ErrorInvalidRequest.Error(),
+			})
+			return
+		}
+
+		token = bearer
 	}
 
 	if token == "" {
