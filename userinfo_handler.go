@@ -8,65 +8,28 @@ import (
 	"time"
 )
 
-type userinfoErrorResponse struct {
-	Error string `json:"error"`
-}
-
 func (morfo *Morfo) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
-	var token string
+	header := getHeaderAccessToken(r)
+	form := getFormAccessToken(r)
 
-	switch r.Method {
-	case http.MethodPost:
-		contentType := r.Header.Get("Content-Type")
-		if contentType != "application/x-www-form-urlencoded" {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
+	if header != "" && form != "" {
+		userinfoError(w, userinfoErrorResponse{
+			Error:       ErrorInvalidRequest.Error(),
+			Description: "Multiple access token sources",
+			Status:      http.StatusBadRequest,
+		})
+		return
+	}
 
-		err := r.ParseForm()
-		if err != nil {
-			morfo.log.Debug("Failed to parse form", "error", err)
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
+	token := header
 
-		accessToken := r.FormValue("access_token")
-		if accessToken == "" {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
-
-		token = accessToken
-	default:
-		authHeader := r.Header.Get("Authorization")
-		typ, bearer, ok := strings.Cut(authHeader, " ")
-
-		if !ok {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
-
-		if strings.ToLower(typ) != "bearer" {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidRequest.Error(),
-			})
-			return
-		}
-
-		token = bearer
+	if token == "" {
+		token = form
 	}
 
 	if token == "" {
-		renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-			Error: ErrorInvalidRequest.Error(),
+		userinfoError(w, userinfoErrorResponse{
+			Status: http.StatusUnauthorized,
 		})
 		return
 	}
@@ -74,23 +37,29 @@ func (morfo *Morfo) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
 	entry, err := morfo.getSessionByAccessToken(r, token)
 
 	if err != nil {
-		if errors.Is(err, ErrorInvalidGrant) {
-			renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-				Error: ErrorInvalidGrant.Error(),
+		if errors.Is(err, StorageErrorNotFound) {
+			userinfoError(w, userinfoErrorResponse{
+				Error:       ErrorInvalidToken.Error(),
+				Description: "Invalid or expired access token",
+				Status:      http.StatusUnauthorized,
 			})
 			return
 		}
 
 		morfo.log.Error("Failed to get session", "error", err)
-		renderJSON(w, http.StatusInternalServerError, userinfoErrorResponse{
-			Error: ErrorServerError.Error(),
+		userinfoError(w, userinfoErrorResponse{
+			Error:       ErrorServerError.Error(),
+			Description: "Failed to get session",
+			Status:      http.StatusInternalServerError,
 		})
 		return
 	}
 
 	if !slices.Contains(entry.Scope, ScopeOpenID) {
-		renderJSON(w, http.StatusBadRequest, userinfoErrorResponse{
-			Error: ErrorInvalidScope.Error(),
+		userinfoError(w, userinfoErrorResponse{
+			Error:       ErrorInsufficientScope.Error(),
+			Description: "Insufficient Scope",
+			Status:      http.StatusForbidden,
 		})
 		return
 	}
@@ -103,4 +72,37 @@ func (morfo *Morfo) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
 	})
 
 	renderJSON(w, http.StatusOK, scoped)
+}
+
+func getFormAccessToken(r *http.Request) string {
+	if r.Method != http.MethodPost {
+		return ""
+	}
+
+	err := r.ParseForm()
+	if err != nil {
+		return ""
+	}
+
+	accessToken := r.PostForm.Get("access_token")
+	if accessToken == "" {
+		return ""
+	}
+
+	return accessToken
+}
+
+func getHeaderAccessToken(r *http.Request) string {
+	authHeader := r.Header.Get("Authorization")
+	typ, bearer, ok := strings.Cut(authHeader, " ")
+
+	if !ok {
+		return ""
+	}
+
+	if !strings.EqualFold(typ, "bearer") {
+		return ""
+	}
+
+	return strings.TrimLeft(bearer, " ")
 }

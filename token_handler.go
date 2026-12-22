@@ -183,7 +183,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	case GrantTypeRefreshToken:
 		entry, err := morfo.getSessionByRefreshToken(r, req.RefreshToken, client.ClientID)
 		if err != nil {
-			if errors.Is(err, ErrorInvalidGrant) {
+			if errors.Is(err, ErrorInvalidGrant) || errors.Is(err, StorageErrorNotFound) {
 				renderJSON(w, http.StatusBadRequest, tokenErrorResponse{ErrorInvalidGrant.Error()})
 				return
 			}

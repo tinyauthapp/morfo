@@ -20,6 +20,16 @@ func (e CacheError) Error() string {
 	return string(e)
 }
 
+type StorageError string
+
+const (
+	StorageErrorNotFound StorageError = "not_found"
+)
+
+func (e StorageError) Error() string {
+	return string(e)
+}
+
 type Scope string
 
 const (
@@ -64,14 +74,7 @@ const (
 )
 
 func (p Prompt) String() string {
-	switch p {
-	case PromptLogin:
-		return "login"
-	case PromptNone:
-		return "none"
-	default:
-		return "login"
-	}
+	return string(p)
 }
 
 type SubjectType string
@@ -193,6 +196,9 @@ type Options struct {
 	PublicKey CryptoKey
 	// TokenExpiry defines the expiry for the ID and access tokens
 	TokenExpiry time.Duration
+	// UserInfoInIDToken includes the user-info in the ID token which is not
+	// spec-compliant but some apps use it
+	UserInfoInIDToken bool
 
 	// Clients are the allowed Morfo clients
 	Clients []Client

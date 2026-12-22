@@ -40,8 +40,8 @@ type UserInfoClaims struct {
 
 type userInfoResponse struct {
 	UserInfoClaims
-	Subject   string `json:"sub,omitempty"`
-	UpdatedAt int64  `json:"updated_at,omitempty"`
+	Subject   string `json:"sub"`
+	UpdatedAt int64  `json:"updated_at,omitzero"`
 }
 
 func (u userInfoResponse) ToClaims() UserInfoClaims {
@@ -56,13 +56,15 @@ type scopedUserInfoResponseParams struct {
 }
 
 func scopedUserinfoResponse(params scopedUserInfoResponseParams) userInfoResponse {
+	if slices.Equal(params.scope, []Scope{ScopeOpenID}) {
+		return userInfoResponse{
+			Subject: params.sub,
+		}
+	}
+
 	userinfo := userInfoResponse{
 		Subject:   params.sub,
 		UpdatedAt: params.updatedAt.Unix(),
-	}
-
-	if !slices.Contains(params.scope, ScopeOpenID) {
-		return userinfo
 	}
 
 	if slices.Contains(params.scope, ScopeProfile) {

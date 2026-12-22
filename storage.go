@@ -2,6 +2,7 @@ package morfo
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -71,6 +72,9 @@ func (morfo *Morfo) getConsentEntry(r *http.Request, client Client, user UserInf
 		UserID:   user.UserID,
 	})
 	if err != nil {
+		if errors.Is(err, StorageErrorNotFound) {
+			return consentEntry{}, StorageErrorNotFound
+		}
 		return consentEntry{}, fmt.Errorf("failed to get consent entry: %w", err)
 	}
 	return consentEntry{
@@ -132,6 +136,9 @@ func (morfo *Morfo) createSession(r *http.Request, ses session) error {
 func (morfo *Morfo) getSessionByRefreshToken(r *http.Request, refreshToken string, clientID string) (session, error) {
 	entry, err := morfo.storage.GetSessionByRefreshToken(r.Context(), sha256(refreshToken))
 	if err != nil {
+		if errors.Is(err, StorageErrorNotFound) {
+			return session{}, StorageErrorNotFound
+		}
 		return session{}, fmt.Errorf("failed to get session by refresh token: %w", err)
 	}
 
@@ -184,6 +191,9 @@ func (morfo *Morfo) updateSession(r *http.Request, ses session) error {
 func (morfo *Morfo) getSessionByAccessToken(r *http.Request, accessToken string) (session, error) {
 	entry, err := morfo.storage.GetSessionByAccessToken(r.Context(), sha256(accessToken))
 	if err != nil {
+		if errors.Is(err, StorageErrorNotFound) {
+			return session{}, StorageErrorNotFound
+		}
 		return session{}, fmt.Errorf("failed to get session by access token: %w", err)
 	}
 

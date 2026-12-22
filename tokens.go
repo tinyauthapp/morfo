@@ -65,14 +65,17 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 	}
 
 	claims := idTokenClaims{
-		UserInfoClaims: params.claims,
-		Subject:        params.sub,
-		Issuer:         iss,
-		Audience:       jwt.ClaimStrings{params.client.ClientID},
-		IssuedAt:       jwt.NewNumericDate(params.createdAt),
-		ExpiresAt:      jwt.NewNumericDate(expiresAt),
-		Nonce:          params.nonce,
-		SessionID:      params.sessionID,
+		Subject:   params.sub,
+		Issuer:    iss,
+		Audience:  jwt.ClaimStrings{params.client.ClientID},
+		IssuedAt:  jwt.NewNumericDate(params.createdAt),
+		ExpiresAt: jwt.NewNumericDate(expiresAt),
+		Nonce:     params.nonce,
+		SessionID: params.sessionID,
+	}
+
+	if morfo.userInfoInIDToken {
+		claims.UserInfoClaims = params.claims
 	}
 
 	if params.authTime != nil {
