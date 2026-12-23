@@ -48,7 +48,9 @@ func (s Scope) String() string {
 type ResponseType string
 
 const (
-	ResponseTypeCode ResponseType = "code"
+	ResponseTypeCode    ResponseType = "code"
+	ResponseTypeToken   ResponseType = "token"
+	ResponseTypeIDToken ResponseType = "id_token"
 )
 
 func (r ResponseType) String() string {
@@ -289,7 +291,7 @@ func (o *Options) validate() error {
 
 	// Validate response types
 	if len(o.ResponseTypes) == 0 {
-		o.ResponseTypes = append(o.ResponseTypes, ResponseTypeCode)
+		o.ResponseTypes = append(o.ResponseTypes, ResponseTypeCode, ResponseTypeIDToken, ResponseTypeToken)
 	}
 
 	// Validate grant types

@@ -111,7 +111,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		t := time.Now()
+		t := time.Now().UTC()
 		scopedUserInfo := scopedUserinfoResponse(scopedUserInfoResponseParams{
 			claims:    entry.Userinfo.Claims,
 			scope:     entry.Scope,
@@ -119,15 +119,20 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			updatedAt: t,
 		})
 
-		idToken, err := morfo.createIDToken(createIDTokenParams{
+		params := createIDTokenParams{
 			client:    client,
 			authTime:  entry.Userinfo.AuthTime,
 			nonce:     entry.Nonce,
 			sub:       entry.Subject,
-			claims:    scopedUserInfo.ToClaims(),
 			createdAt: t,
 			sessionID: entry.SessionID,
-		})
+		}
+
+		if morfo.userInfoInIDToken {
+			params.userInfo = &entry.Userinfo.Claims
+		}
+
+		idToken, err := morfo.createIDToken(params)
 
 		if err != nil {
 			morfo.log.Error("Failed to create id token", "error", err)
@@ -193,16 +198,22 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		t := time.Now()
+		t := time.Now().UTC()
 
-		idToken, err := morfo.createIDToken(createIDTokenParams{
+		params := createIDTokenParams{
 			client:    client,
 			nonce:     entry.Nonce,
 			sub:       entry.Subject,
-			claims:    entry.UserInfo.ToClaims(),
 			createdAt: t,
 			sessionID: entry.SessionID,
-		})
+		}
+
+		if morfo.userInfoInIDToken {
+			claims := entry.UserInfo.ToClaims()
+			params.userInfo = &claims
+		}
+
+		idToken, err := morfo.createIDToken(params)
 
 		if err != nil {
 			morfo.log.Error("Failed to create id token", "error", err)

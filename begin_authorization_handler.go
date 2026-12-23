@@ -66,7 +66,9 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 	}
 
 	granted := morfo.parseScope(req.Scope)
-	err = morfo.validateAuthorizeParams(req, granted)
+	rtps := morfo.parseResponseType(req.ResponseType)
+	useFragment := slices.Contains(rtps, ResponseTypeIDToken)
+	err = morfo.validateAuthorizeParams(req, granted, rtps)
 
 	if err != nil {
 		if !errors.Is(err, ErrorInvalidRequestURI) {
@@ -78,6 +80,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 					err:         err,
 					description: "Invalid request parameters",
 					state:       req.State,
+					fragment:    useFragment,
 				},
 			})
 			return
@@ -104,6 +107,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 				err:         ErrorInvalidRequest,
 				description: "Invalid request parameters",
 				state:       req.State,
+				fragment:    useFragment,
 			},
 		})
 		return
@@ -120,6 +124,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 				err:         ErrorServerError,
 				description: "Failed to resolve user",
 				state:       req.State,
+				fragment:    useFragment,
 			},
 		})
 		return
@@ -134,6 +139,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 				err:         ErrorLoginRequired,
 				description: "Login is required",
 				state:       req.State,
+				fragment:    useFragment,
 			},
 		})
 		return
@@ -151,6 +157,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 				err:         ErrorServerError,
 				description: "Could not create a ticket to authorize you",
 				state:       req.State,
+				fragment:    useFragment,
 			},
 		})
 		return
@@ -178,6 +185,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 					err:         ErrorInvalidRequest,
 					description: "Invalid request parameters",
 					state:       req.State,
+					fragment:    useFragment,
 				},
 			})
 			return
@@ -193,6 +201,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 						err:         ErrorLoginRequired,
 						description: "Could not authenticate user",
 						state:       req.State,
+						fragment:    useFragment,
 					},
 				})
 				return
@@ -303,7 +312,7 @@ func resolveAuthorizeParams(r *http.Request) (authorizeRequest, error) {
 	}, nil
 }
 
-func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest, scopes []Scope) error {
+func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest, scopes []Scope, rtps []ResponseType) error {
 	client, ok := morfo.clients[req.ClientID]
 	if !ok {
 		return ErrorAccessDenied
@@ -318,8 +327,26 @@ func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest, scopes []Scope
 	}
 
 	// Response type
-	if !slices.Contains(morfo.responseTypes, ResponseType(req.ResponseType)) {
+	if len(rtps) == 0 {
+		if len(req.ResponseType) != 0 {
+			return ErrorUnsupportedResponseType
+		}
+		return ErrorInvalidRequest
+	}
+
+	hasIDToken := slices.Contains(rtps, ResponseTypeIDToken)
+	hasCode := slices.Contains(rtps, ResponseTypeCode)
+
+	if !hasIDToken && !hasCode {
 		return ErrorUnsupportedResponseType
+	}
+
+	if hasCode && hasIDToken {
+		return ErrorUnsupportedResponseType
+	}
+
+	if hasIDToken && req.Nonce == "" {
+		return ErrorInvalidRequest
 	}
 
 	// PKCE code challenge method if set
@@ -346,6 +373,16 @@ func (morfo *Morfo) parseScope(raw string) []Scope {
 	return dedup[Scope](raw, " ", func(p Scope) bool {
 		if !slices.Contains(morfo.scopes, p) {
 			morfo.log.Warn("Requested scope is not supported", "scope", p)
+			return false
+		}
+		return true
+	})
+}
+
+func (morfo *Morfo) parseResponseType(raw string) []ResponseType {
+	return dedup[ResponseType](raw, " ", func(p ResponseType) bool {
+		if !slices.Contains(morfo.responseTypes, p) {
+			morfo.log.Warn("Requested response type is not supported", "type", p)
 			return false
 		}
 		return true
