@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 )
 
@@ -48,7 +49,9 @@ func (s Scope) String() string {
 type ResponseType string
 
 const (
-	ResponseTypeCode ResponseType = "code"
+	ResponseTypeCode    ResponseType = "code"
+	ResponseTypeToken   ResponseType = "token"
+	ResponseTypeIDToken ResponseType = "id_token"
 )
 
 func (r ResponseType) String() string {
@@ -207,7 +210,7 @@ type Options struct {
 	Scopes []Scope
 	// ResponseTypes are the response types Morfo should allow, empty allows all
 	ResponseTypes []ResponseType
-	// GrantTypes are the response types Morfo should allow, empty allows all
+	// GrantTypes are the grant types Morfo should allow, empty allows all
 	GrantTypes []GrantType
 	// Prompts are the supported prompts
 	Prompts []Prompt
@@ -287,9 +290,17 @@ func (o *Options) validate() error {
 		o.Scopes = append(o.Scopes, ScopeOpenID, ScopeProfile, ScopeEmail, ScopePhone, ScopeAddress, ScopeGroups)
 	}
 
+	if !slices.Contains(o.Scopes, ScopeOpenID) {
+		return errors.New("openid scope is required for morfo")
+	}
+
 	// Validate response types
 	if len(o.ResponseTypes) == 0 {
-		o.ResponseTypes = append(o.ResponseTypes, ResponseTypeCode)
+		o.ResponseTypes = append(o.ResponseTypes, ResponseTypeCode, ResponseTypeIDToken, ResponseTypeToken)
+	}
+
+	if slices.Contains(o.ResponseTypes, ResponseTypeToken) && !slices.Contains(o.ResponseTypes, ResponseTypeIDToken) {
+		return errors.New("id_token response type is required for token response type")
 	}
 
 	// Validate grant types

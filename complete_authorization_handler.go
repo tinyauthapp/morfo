@@ -4,12 +4,36 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
+	"time"
+	"uuid"
 )
 
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		morfo.handlers.Error(w, r, LocalError{Description: "POST is required", Status: http.StatusMethodNotAllowed})
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("unsupported method"),
+			message: "Unsupported method",
+			public: &LocalError{
+				Description: "Method not allowed",
+				Status:      http.StatusMethodNotAllowed,
+			},
+		})
+		return
+	}
+
+	err := r.ParseForm()
+	if err != nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Failed to parse form",
+			public: &LocalError{
+				Description: "Could not parse form",
+				Status:      http.StatusBadRequest,
+			},
+		})
 		return
 	}
 
@@ -26,19 +50,6 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 			public: &LocalError{
 				Description: "The user is not logged in",
 				Status:      http.StatusUnauthorized,
-			},
-		})
-		return
-	}
-
-	err = r.ParseForm()
-	if err != nil {
-		morfo.authorizeError(w, r, authorizeErrorParams{
-			err:     err,
-			message: "Failed to parse form",
-			public: &LocalError{
-				Description: "Could not parse form",
-				Status:      http.StatusBadRequest,
 			},
 		})
 		return
@@ -84,6 +95,22 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
+	if err := morfo.validateAuthorizeParams(*req); err != nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Invalid authorization ticket",
+			public: &LocalError{
+				Description: "The authorization request is no longer valid.",
+				Status:      http.StatusBadRequest,
+			},
+		})
+		return
+	}
+
+	rtps := morfo.parseResponseType(req.ResponseType)
+	scope := morfo.parseScope(req.Scope)
+	isImplicit := slices.Contains(rtps, ResponseTypeIDToken)
+
 	u, err := url.Parse(req.RedirectURI)
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
@@ -111,35 +138,154 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 				err:         ErrorServerError,
 				description: "Could not create subject",
 				state:       req.State,
+				fragment:    isImplicit,
 			},
 		})
 		return
 	}
 
-	code, err := morfo.createCode(*req, user, sub)
-	if err != nil {
-		morfo.authorizeError(w, r, authorizeErrorParams{
-			err:     err,
-			message: "Failed to create code",
-			callback: &authorizeErrorCallbackParams{
-				url:         req.RedirectURI,
-				err:         ErrorServerError,
-				description: "Could not create code",
-				state:       req.State,
-			},
+	sid := uuid.New().String()
+
+	q := make(url.Values)
+	if !isImplicit {
+		q = u.Query()
+		q.Del("state")
+	}
+
+	switch {
+	case isImplicit:
+		t := time.Now().UTC()
+		scopedUserInfo := scopedUserinfoResponse(scopedUserInfoResponseParams{
+			claims:    user.Claims,
+			scope:     scope,
+			sub:       sub,
+			updatedAt: t,
 		})
-		return
+
+		claims := scopedUserInfo.ToClaims()
+
+		params := createIDTokenParams{
+			client:    client,
+			authTime:  user.AuthTime,
+			nonce:     req.Nonce,
+			sub:       sub,
+			createdAt: t,
+			sessionID: sid,
+		}
+
+		needsAccessToken := slices.Contains(rtps, ResponseTypeToken)
+
+		if !needsAccessToken || morfo.userInfoInIDToken {
+			params.userInfo = &claims
+		}
+
+		if needsAccessToken {
+			params.accessToken = cryptoRandString(32)
+		}
+
+		idToken, err := morfo.createIDToken(params)
+
+		if err != nil {
+			morfo.authorizeError(w, r, authorizeErrorParams{
+				err:     err,
+				message: "Failed to create ID token",
+				callback: &authorizeErrorCallbackParams{
+					url:         req.RedirectURI,
+					err:         ErrorServerError,
+					description: "Could not create ID token",
+					state:       req.State,
+					fragment:    true,
+				},
+			})
+			return
+		}
+
+		q.Set("id_token", idToken)
+
+		if needsAccessToken {
+			accessTokenExpiry := t.Add(morfo.tokenExpiry)
+
+			err = morfo.createSession(r, session{
+				SessionID:         sid,
+				Subject:           sub,
+				AccessTokenExpiry: accessTokenExpiry,
+				AccessTokenHash:   sha256(params.accessToken),
+				Scope:             scope,
+				ClientID:          req.ClientID,
+				Nonce:             req.Nonce,
+				UserInfo:          scopedUserInfo,
+			})
+
+			if err != nil {
+				morfo.authorizeError(w, r, authorizeErrorParams{
+					err:     err,
+					message: "Failed to create session",
+					callback: &authorizeErrorCallbackParams{
+						url:         req.RedirectURI,
+						err:         ErrorServerError,
+						description: "Could not create session",
+						state:       req.State,
+						fragment:    true,
+					},
+				})
+				return
+			}
+
+			q.Set("access_token", params.accessToken)
+			q.Set("token_type", TokenBearer.String())
+			q.Set("expires_in", strconv.FormatInt(int64(morfo.tokenExpiry/time.Second), 10))
+		}
+	default:
+		code, err := morfo.createCode(*req, user, sub, sid)
+		if err != nil {
+			morfo.authorizeError(w, r, authorizeErrorParams{
+				err:     err,
+				message: "Failed to create code",
+				callback: &authorizeErrorCallbackParams{
+					url:         req.RedirectURI,
+					err:         ErrorServerError,
+					description: "Could not create code",
+					state:       req.State,
+				},
+			})
+			return
+		}
+
+		q.Set("code", code)
+	}
+
+	if req.State != "" {
+		q.Set("state", req.State)
+	}
+
+	if isImplicit {
+		encoded := q.Encode()
+		decoded, err := url.PathUnescape(encoded)
+		if err != nil {
+			morfo.authorizeError(w, r, authorizeErrorParams{
+				err:     err,
+				message: "Failed to finalize request",
+				callback: &authorizeErrorCallbackParams{
+					url:         req.RedirectURI,
+					err:         ErrorServerError,
+					description: "Could not finalize request",
+					state:       req.State,
+					fragment:    true,
+				},
+			})
+			return
+		}
+
+		u.Fragment = decoded
+		u.RawFragment = encoded
+	} else {
+		u.RawQuery = q.Encode()
 	}
 
 	err = morfo.upsertContext(r, client, user, *req)
 	if err != nil {
 		morfo.log.Warn("Could not upsert context", "error", err)
 	}
-
-	q := u.Query()
-	q.Set("code", code)
-	q.Set("state", req.State)
-	u.RawQuery = q.Encode()
 
 	http.Redirect(w, r, u.String(), http.StatusFound)
 }

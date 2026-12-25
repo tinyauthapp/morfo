@@ -24,19 +24,21 @@ func (t TokenType) String() string {
 type idTokenClaims struct {
 	jwt.RegisteredClaims
 	UserInfoClaims
-	AuthTime  *jwt.NumericDate `json:"auth_time,omitempty"`
-	Nonce     string           `json:"nonce,omitempty"`
-	SessionID string           `json:"sid,omitempty"`
+	AuthTime        *jwt.NumericDate `json:"auth_time,omitempty"`
+	Nonce           string           `json:"nonce,omitempty"`
+	SessionID       string           `json:"sid,omitempty"`
+	AccessTokenHash string           `json:"at_hash,omitempty"`
 }
 
 type createIDTokenParams struct {
-	client    Client
-	authTime  *time.Time
-	nonce     string
-	sub       string
-	claims    UserInfoClaims
-	createdAt time.Time
-	sessionID string
+	client      Client
+	authTime    *time.Time
+	nonce       string
+	sub         string
+	createdAt   time.Time
+	sessionID   string
+	userInfo    *UserInfoClaims
+	accessToken string
 }
 
 func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
@@ -74,12 +76,16 @@ func (morfo *Morfo) createIDToken(params createIDTokenParams) (string, error) {
 		SessionID: params.sessionID,
 	}
 
-	if morfo.userInfoInIDToken {
-		claims.UserInfoClaims = params.claims
+	if params.userInfo != nil {
+		claims.UserInfoClaims = *params.userInfo
 	}
 
 	if params.authTime != nil {
 		claims.AuthTime = jwt.NewNumericDate(*params.authTime)
+	}
+
+	if params.accessToken != "" {
+		claims.AccessTokenHash = hybridTokenHash(params.accessToken)
 	}
 
 	payload, err := json.Marshal(claims)

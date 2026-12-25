@@ -28,6 +28,11 @@ func sha256(token string) string {
 	return base64.RawURLEncoding.EncodeToString(hasher.Sum(nil))
 }
 
+func hybridTokenHash(token string) string {
+	hash := cryptoHash256.Sum256([]byte(token))
+	return base64.RawURLEncoding.EncodeToString(hash[:len(hash)/2])
+}
+
 func parsePrivateKey(key []byte) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(key)
 	if block == nil {
