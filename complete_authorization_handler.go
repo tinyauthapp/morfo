@@ -11,6 +11,18 @@ import (
 )
 
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("unsupported method"),
+			message: "Unsupported method",
+			public: &LocalError{
+				Description: "Method not allowed",
+				Status:      http.StatusMethodNotAllowed,
+			},
+		})
+		return
+	}
+
 	err := r.ParseForm()
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
@@ -82,6 +94,22 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		return
 	}
 
+	if err := morfo.validateAuthorizeParams(*req); err != nil {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     err,
+			message: "Invalid authorization ticket",
+			public: &LocalError{
+				Description: "The authorization request is no longer valid.",
+				Status:      http.StatusBadRequest,
+			},
+		})
+		return
+	}
+
+	rtps := morfo.parseResponseType(req.ResponseType)
+	scope := morfo.parseScope(req.Scope)
+	isImplicit := slices.Contains(rtps, ResponseTypeIDToken)
+
 	u, err := url.Parse(req.RedirectURI)
 	if err != nil {
 		morfo.authorizeError(w, r, authorizeErrorParams{
@@ -109,18 +137,19 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 				err:         ErrorServerError,
 				description: "Could not create subject",
 				state:       req.State,
+				fragment:    isImplicit,
 			},
 		})
 		return
 	}
 
-	rtps := morfo.parseResponseType(req.ResponseType)
-	scope := morfo.parseScope(req.Scope)
 	sid := uuid.New().String()
 	q := u.Query()
+	q.Del("state")
+	u.RawQuery = q.Encode()
 
 	switch {
-	case slices.Contains(rtps, ResponseTypeIDToken):
+	case isImplicit:
 		t := time.Now().UTC()
 		scopedUserInfo := scopedUserinfoResponse(scopedUserInfoResponseParams{
 			claims:    user.Claims,
@@ -140,14 +169,14 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 			sessionID: sid,
 		}
 
-		if !slices.Contains(rtps, ResponseTypeToken) || morfo.userInfoInIDToken {
+		needsAccessToken := slices.Contains(rtps, ResponseTypeToken)
+
+		if !needsAccessToken || morfo.userInfoInIDToken {
 			params.userInfo = &claims
 		}
 
-		accessToken := cryptoRandString(32)
-
-		if slices.Contains(rtps, ResponseTypeToken) {
-			params.accessToken = accessToken
+		if needsAccessToken {
+			params.accessToken = cryptoRandString(32)
 		}
 
 		idToken, err := morfo.createIDToken(params)
@@ -168,17 +197,15 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		}
 
 		q.Set("id_token", idToken)
-		q.Set("token_type", TokenBearer.String())
-		q.Set("expires_in", strconv.FormatInt(int64(morfo.tokenExpiry/time.Second), 10))
 
-		if slices.Contains(rtps, ResponseTypeToken) {
+		if needsAccessToken {
 			accessTokenExpiry := t.Add(morfo.tokenExpiry)
 
 			err = morfo.createSession(r, session{
 				SessionID:         sid,
 				Subject:           sub,
 				AccessTokenExpiry: accessTokenExpiry,
-				AccessTokenHash:   sha256(accessToken),
+				AccessTokenHash:   sha256(params.accessToken),
 				Scope:             scope,
 				ClientID:          req.ClientID,
 				Nonce:             req.Nonce,
@@ -200,9 +227,11 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 				return
 			}
 
-			q.Set("access_token", accessToken)
+			q.Set("access_token", params.accessToken)
+			q.Set("token_type", TokenBearer.String())
+			q.Set("expires_in", strconv.FormatInt(int64(morfo.tokenExpiry/time.Second), 10))
 		}
-	case slices.Contains(rtps, ResponseTypeCode):
+	default:
 		code, err := morfo.createCode(*req, user, sub, sid)
 		if err != nil {
 			morfo.authorizeError(w, r, authorizeErrorParams{
@@ -225,8 +254,26 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 		q.Set("state", req.State)
 	}
 
-	if slices.Contains(rtps, ResponseTypeIDToken) {
-		u.Fragment = q.Encode()
+	if isImplicit {
+		encoded := q.Encode()
+		decoded, err := url.PathUnescape(encoded)
+		if err != nil {
+			morfo.authorizeError(w, r, authorizeErrorParams{
+				err:     err,
+				message: "Failed to finalize request",
+				callback: &authorizeErrorCallbackParams{
+					url:         req.RedirectURI,
+					err:         ErrorServerError,
+					description: "Could not finalize request",
+					state:       req.State,
+					fragment:    true,
+				},
+			})
+			return
+		}
+
+		u.Fragment = decoded
+		u.RawFragment = encoded
 	} else {
 		u.RawQuery = q.Encode()
 	}

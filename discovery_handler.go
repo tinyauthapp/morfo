@@ -2,6 +2,7 @@ package morfo
 
 import (
 	"net/http"
+	"slices"
 )
 
 type openIDConnectConfiguration struct {
@@ -25,6 +26,20 @@ type openIDConnectConfiguration struct {
 
 func (morfo *Morfo) DiscoveryHandler(w http.ResponseWriter, _ *http.Request) {
 	issuer := morfo.getIssuer()
+
+	responseTypes := make([]string, 0)
+
+	if slices.Contains(morfo.responseTypes, ResponseTypeCode) {
+		responseTypes = append(responseTypes, "code")
+	}
+
+	if slices.Contains(morfo.responseTypes, ResponseTypeIDToken) {
+		responseTypes = append(responseTypes, "id_token")
+		if slices.Contains(morfo.responseTypes, ResponseTypeToken) {
+			responseTypes = append(responseTypes, "id_token token")
+		}
+	}
+
 	renderJSON(w, http.StatusOK, openIDConnectConfiguration{
 		Issuer:                                 issuer,
 		AuthorizationEndpoint:                  morfo.issuer.JoinPath(morfo.discovery.AuthorizationPath).String(),
@@ -33,14 +48,50 @@ func (morfo *Morfo) DiscoveryHandler(w http.ResponseWriter, _ *http.Request) {
 		JWKSURI:                                morfo.issuer.JoinPath(morfo.discovery.JWKSPath).String(),
 		EndSessionEndpoint:                     morfo.issuer.JoinPath(morfo.discovery.EndSessionPath).String(),
 		ScopesSupported:                        toStringArr(morfo.scopes),
-		ResponseTypesSupported:                 toStringArr(morfo.responseTypes),
+		ResponseTypesSupported:                 responseTypes,
 		GrantTypesSupported:                    toStringArr(morfo.grantTypes),
 		SubjectTypesSupported:                  toStringArr(morfo.subjectTypes),
 		IDTokenSigningAlgValuesSupported:       []string{"RS256"},
 		TokenEndpointAuthMethodsSupported:      []string{"client_secret_basic", "client_secret_post"},
-		ClaimsSupported:                        []string{"sub", "updated_at", "name", "preferred_username", "email", "email_verified", "groups", "phone_number", "phone_number_verified", "address", "given_name", "family_name", "middle_name", "nickname", "profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale"},
+		ClaimsSupported:                        supportedClaims(morfo.scopes),
 		RequestParameterSupported:              true,
 		RequestObjectSigningAlgValuesSupported: []string{"none"},
 		ServiceDocumentation:                   morfo.discovery.ServiceDocumentation,
 	})
+}
+
+func supportedClaims(scopes []Scope) []string {
+	claims := []string{"sub"}
+
+	if len(scopes) > 1 {
+		claims = append(claims, "updated_at")
+	}
+
+	profile := slices.Contains(scopes, ScopeProfile)
+
+	if profile {
+		claims = append(claims,
+			"name", "given_name", "family_name", "middle_name", "nickname",
+			"preferred_username", "profile", "picture", "website", "gender",
+			"birthdate", "zoneinfo", "locale",
+		)
+	}
+
+	if slices.Contains(scopes, ScopeEmail) {
+		claims = append(claims, "email", "email_verified")
+	}
+
+	if slices.Contains(scopes, ScopePhone) {
+		claims = append(claims, "phone_number", "phone_number_verified")
+	}
+
+	if slices.Contains(scopes, ScopeAddress) {
+		claims = append(claims, "address")
+	}
+
+	if slices.Contains(scopes, ScopeGroups) {
+		claims = append(claims, "groups")
+	}
+
+	return claims
 }

@@ -129,7 +129,8 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if morfo.userInfoInIDToken {
-			params.userInfo = &entry.Userinfo.Claims
+			claims := scopedUserInfo.ToClaims()
+			params.userInfo = &claims
 		}
 
 		idToken, err := morfo.createIDToken(params)

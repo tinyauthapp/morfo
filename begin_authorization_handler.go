@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,7 +69,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 	granted := morfo.parseScope(req.Scope)
 	rtps := morfo.parseResponseType(req.ResponseType)
 	useFragment := slices.Contains(rtps, ResponseTypeIDToken)
-	err = morfo.validateAuthorizeParams(req, granted, rtps)
+	err = morfo.validateAuthorizeParams(req)
 
 	if err != nil {
 		if !errors.Is(err, ErrorInvalidRequestURI) {
@@ -312,7 +313,7 @@ func resolveAuthorizeParams(r *http.Request) (authorizeRequest, error) {
 	}, nil
 }
 
-func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest, scopes []Scope, rtps []ResponseType) error {
+func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest) error {
 	client, ok := morfo.clients[req.ClientID]
 	if !ok {
 		return ErrorAccessDenied
@@ -322,31 +323,48 @@ func (morfo *Morfo) validateAuthorizeParams(req authorizeRequest, scopes []Scope
 		return ErrorInvalidRequestURI
 	}
 
-	if !slices.Contains(scopes, ScopeOpenID) {
+	scopes := strings.Split(req.Scope, " ")
+
+	if !slices.Contains(scopes, "openid") {
 		return ErrorInvalidScope
 	}
 
-	// Response type
-	if len(rtps) == 0 {
-		if len(req.ResponseType) != 0 {
+	for _, scope := range scopes {
+		if !slices.Contains(morfo.scopes, Scope(scope)) {
+			return ErrorInvalidScope
+		}
+	}
+
+	switch req.ResponseType {
+	case "":
+		return ErrorInvalidRequest
+
+	case "code":
+		if !slices.Contains(morfo.responseTypes, ResponseTypeCode) {
 			return ErrorUnsupportedResponseType
 		}
-		return ErrorInvalidRequest
-	}
+	case "id_token", "id_token token", "token id_token":
+		if !slices.Contains(morfo.responseTypes, ResponseTypeIDToken) {
+			return ErrorUnsupportedResponseType
+		}
 
-	hasIDToken := slices.Contains(rtps, ResponseTypeIDToken)
-	hasCode := slices.Contains(rtps, ResponseTypeCode)
+		if (req.ResponseType == "id_token token" ||
+			req.ResponseType == "token id_token") &&
+			!slices.Contains(morfo.responseTypes, ResponseTypeToken) {
+			return ErrorUnsupportedResponseType
+		}
 
-	if !hasIDToken && !hasCode {
+		if req.Nonce == "" {
+			return ErrorInvalidRequest
+		}
+
+		u, err := url.Parse(req.RedirectURI)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+			return ErrorInvalidRequest
+		}
+
+	default:
 		return ErrorUnsupportedResponseType
-	}
-
-	if hasCode && hasIDToken {
-		return ErrorUnsupportedResponseType
-	}
-
-	if hasIDToken && req.Nonce == "" {
-		return ErrorInvalidRequest
 	}
 
 	// PKCE code challenge method if set
