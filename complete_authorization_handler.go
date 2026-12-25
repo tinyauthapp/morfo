@@ -12,6 +12,7 @@ import (
 
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     errors.New("unsupported method"),
 			message: "Unsupported method",
@@ -144,9 +145,12 @@ func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.
 	}
 
 	sid := uuid.New().String()
-	q := u.Query()
-	q.Del("state")
-	u.RawQuery = q.Encode()
+
+	q := make(url.Values)
+	if !isImplicit {
+		q = u.Query()
+		q.Del("state")
+	}
 
 	switch {
 	case isImplicit:
