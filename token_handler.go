@@ -59,14 +59,23 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	clientSecret := req.ClientSecret
 
 	if clientId == "" || clientSecret == "" {
-		i, s, ok := r.BasicAuth()
+		i, s, ok := parseFormEncodedBasicAuth(r)
 		if !ok {
 			w.Header().Set("WWW-Authenticate", `Basic realm="Morfo Token Endpoint"`)
 			renderJSON(w, http.StatusUnauthorized, tokenErrorResponse{ErrorInvalidClient.Error()})
 			return
 		}
-		clientId = i
-		clientSecret = s
+
+		// Only fill in the credentials that are missing from the form, a
+		// value that was sent in the form should never be silently
+		// overwritten by the basic auth header.
+		if clientId == "" {
+			clientId = i
+		}
+
+		if clientSecret == "" {
+			clientSecret = s
+		}
 	}
 
 	client, ok := morfo.clients[clientId]
