@@ -3,6 +3,7 @@ package morfo
 import (
 	"encoding/json/v2"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -43,4 +44,19 @@ func toStringArr[T ~string](arr []T) []string {
 	}
 
 	return result
+}
+
+func useAllowedMethods(r *http.Request, w http.ResponseWriter, methods ...string) bool {
+	if len(methods) == 0 {
+		return true
+	}
+
+	ok := slices.Contains(methods, r.Method)
+
+	if !ok {
+		w.Header().Set("Allow", strings.Join(methods, ", "))
+		return false
+	}
+
+	return true
 }

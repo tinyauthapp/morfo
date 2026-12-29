@@ -1,24 +1,20 @@
 package morfo
 
-import "net/http"
+import (
+	"net/http"
 
-type jwksError struct {
-	Message string `json:"message"`
-}
+	"github.com/go-jose/go-jose/v4"
+)
 
-func (morfo *Morfo) JWKSHandler(w http.ResponseWriter, _ *http.Request) {
-	jwk, err := createJWK(morfo.publicKey)
-	if err != nil {
-		morfo.log.Error("Error creating JWK", "error", err)
-		renderJSON(w, http.StatusInternalServerError, jwksError{
-			Message: "Error creating JWK",
-		})
+func (morfo *Morfo) JWKSHandler(w http.ResponseWriter, r *http.Request) {
+	if !useAllowedMethods(r, w, http.MethodGet) {
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
+	jwk := createJWK(morfo.publicKey)
 
-	_, _ = w.Write([]byte("{\"keys\":["))
-	_, _ = w.Write(jwk)
-	_, _ = w.Write([]byte("]}"))
+	renderJSON(w, http.StatusOK, jose.JSONWebKeySet{
+		Keys: []jose.JSONWebKey{jwk},
+	})
 }

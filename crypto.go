@@ -201,18 +201,11 @@ func validatePKCE(codeChallenge string, codeVerifier string) bool {
 	return codeVerifier != "" && subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(sha256(codeVerifier))) == 1
 }
 
-func createJWK(publicKey *rsa.PublicKey) ([]byte, error) {
-	der := x509.MarshalPKCS1PublicKey(publicKey)
-	if der == nil {
-		return nil, errors.New("failed to marshal public key")
-	}
-
-	jwk := jose.JSONWebKey{
+func createJWK(publicKey *rsa.PublicKey) jose.JSONWebKey {
+	return jose.JSONWebKey{
 		Key:       publicKey,
 		Algorithm: string(jose.RS256),
 		Use:       "sig",
-		KeyID:     sha256(string(der)),
+		KeyID:     sha256(string(x509.MarshalPKCS1PublicKey(publicKey))),
 	}
-
-	return jwk.MarshalJSON()
 }

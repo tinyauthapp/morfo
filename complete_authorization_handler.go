@@ -2,6 +2,7 @@ package morfo
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,11 +12,10 @@ import (
 )
 
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+	if !useAllowedMethods(r, w, http.MethodPost) {
 		morfo.authorizeError(w, r, authorizeErrorParams{
 			err:     errors.New("unsupported method"),
-			message: "Unsupported method",
+			message: fmt.Sprintf("unsupported method: %s", r.Method),
 			public: &LocalError{
 				Description: "Method not allowed",
 				Status:      http.StatusMethodNotAllowed,

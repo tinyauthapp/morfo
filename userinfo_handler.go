@@ -9,6 +9,15 @@ import (
 )
 
 func (morfo *Morfo) UserInfoHandler(w http.ResponseWriter, r *http.Request) {
+	if !useAllowedMethods(r, w, http.MethodGet, http.MethodPost) {
+		userinfoError(w, userinfoErrorResponse{
+			Error:       ErrorInvalidRequest.Error(),
+			Description: "Method not allowed",
+			Status:      http.StatusMethodNotAllowed,
+		})
+		return
+	}
+
 	header := getHeaderAccessToken(r)
 	form := getFormAccessToken(r)
 

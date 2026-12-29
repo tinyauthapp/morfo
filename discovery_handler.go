@@ -24,7 +24,12 @@ type openIDConnectConfiguration struct {
 	ServiceDocumentation                   string   `json:"service_documentation"`
 }
 
-func (morfo *Morfo) DiscoveryHandler(w http.ResponseWriter, _ *http.Request) {
+func (morfo *Morfo) DiscoveryHandler(w http.ResponseWriter, r *http.Request) {
+	if !useAllowedMethods(r, w, http.MethodGet) {
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
 	issuer := morfo.getIssuer()
 
 	responseTypes := make([]string, 0)
