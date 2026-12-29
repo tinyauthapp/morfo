@@ -44,7 +44,7 @@ func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Req
 			message: fmt.Sprintf("invalid method: %s", r.Method),
 			public: &LocalError{
 				Description: "The authorization request is invalid.",
-				Status:      http.StatusBadRequest,
+				Status:      http.StatusMethodNotAllowed,
 			},
 		})
 		return

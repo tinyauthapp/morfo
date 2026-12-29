@@ -1,7 +1,6 @@
 package morfo
 
 import (
-	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	cryptoHash256 "crypto/sha256"
@@ -202,19 +201,11 @@ func validatePKCE(codeChallenge string, codeVerifier string) bool {
 	return codeVerifier != "" && subtle.ConstantTimeCompare([]byte(codeChallenge), []byte(sha256(codeVerifier))) == 1
 }
 
-func createJWK(publicKey *rsa.PublicKey) (jose.JSONWebKey, error) {
-	jwk := jose.JSONWebKey{
+func createJWK(publicKey *rsa.PublicKey) jose.JSONWebKey {
+	return jose.JSONWebKey{
 		Key:       publicKey,
 		Algorithm: string(jose.RS256),
 		Use:       "sig",
+		KeyID:     sha256(string(x509.MarshalPKCS1PublicKey(publicKey))),
 	}
-
-	thumbprint, err := jwk.Thumbprint(crypto.SHA256)
-	if err != nil {
-		return jose.JSONWebKey{}, fmt.Errorf("failed to generate thumbprint: %w", err)
-	}
-
-	jwk.KeyID = base64.RawURLEncoding.EncodeToString(thumbprint)
-
-	return jwk, nil
 }
