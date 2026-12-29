@@ -40,6 +40,7 @@ type authorizeErrorCallbackParams struct {
 	err         error
 	description string
 	state       string
+	fragment    bool
 }
 
 type authorizeErrorParams struct {
@@ -73,7 +74,11 @@ func (morfo *Morfo) authorizeError(w http.ResponseWriter, r *http.Request, param
 			q.Set("state", params.callback.state)
 		}
 
-		u.RawQuery = q.Encode()
+		if params.callback.fragment {
+			u.Fragment = q.Encode()
+		} else {
+			u.RawQuery = q.Encode()
+		}
 
 		http.Redirect(w, r, u.String(), http.StatusFound)
 		return

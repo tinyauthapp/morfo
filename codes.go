@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-	"uuid"
 )
 
 type cacheStoreType string
@@ -96,9 +95,8 @@ type authorizeCodeEntry struct {
 	Userinfo      UserInformation `json:"userinfo"`
 }
 
-func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub string) (string, error) {
+func (morfo *Morfo) createCode(req authorizeRequest, user UserInformation, sub, sid string) (string, error) {
 	code := cryptoRandString(32)
-	sid := uuid.New().String()
 
 	entry := authorizeCodeEntry{
 		SessionID: sid,
