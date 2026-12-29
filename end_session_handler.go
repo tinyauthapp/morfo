@@ -2,6 +2,8 @@ package morfo
 
 import (
 	"crypto/subtle"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -34,11 +36,22 @@ type endSessionRequest struct {
 }
 
 func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
-	req := endSessionRequest{
-		IDTokenHint:           r.URL.Query().Get("id_token_hint"),
-		ClientID:              r.URL.Query().Get("client_id"),
-		PostLogoutRedirectURI: r.URL.Query().Get("post_logout_redirect_uri"),
-		State:                 r.URL.Query().Get("state"),
+	if !useAllowedMethods(r, w, http.MethodGet, http.MethodPost) {
+		morfo.handlers.Error(w, r, LocalError{
+			Description: "Method not allowed",
+			Status:      http.StatusMethodNotAllowed,
+		})
+		return
+	}
+
+	req, err := getEndSessionRequest(r)
+
+	if err != nil {
+		morfo.handlers.Error(w, r, LocalError{
+			Description: "Failed to get end session request",
+			Status:      http.StatusBadRequest,
+		})
+		return
 	}
 
 	var idToken *idTokenClaims
@@ -167,4 +180,48 @@ func (morfo *Morfo) EndSessionHandler(w http.ResponseWriter, r *http.Request) {
 	morfo.handlers.Logout(w, r, LogoutScreenParams{
 		Reason: LogoutNoInfo,
 	})
+}
+
+func getEndSessionRequest(r *http.Request) (endSessionRequest, error) {
+	switch r.Method {
+	case http.MethodGet:
+		return endSessionRequestFromQuery(r)
+	case http.MethodPost:
+		return endSessionRequestFromForm(r)
+	default:
+		return endSessionRequest{}, errors.New("method not allowed")
+	}
+}
+
+func endSessionRequestFromForm(r *http.Request) (endSessionRequest, error) {
+	if r.Method != http.MethodPost {
+		return endSessionRequest{}, errors.New("post method required")
+	}
+
+	err := r.ParseForm()
+	if err != nil {
+		return endSessionRequest{}, fmt.Errorf("failed to parse form: %w", err)
+	}
+
+	return endSessionRequest{
+		IDTokenHint:           r.PostForm.Get("id_token_hint"),
+		ClientID:              r.PostForm.Get("client_id"),
+		PostLogoutRedirectURI: r.PostForm.Get("post_logout_redirect_uri"),
+		State:                 r.PostForm.Get("state"),
+	}, nil
+}
+
+func endSessionRequestFromQuery(r *http.Request) (endSessionRequest, error) {
+	if r.Method != http.MethodGet {
+		return endSessionRequest{}, errors.New("query method required")
+	}
+
+	q := r.URL.Query()
+
+	return endSessionRequest{
+		IDTokenHint:           q.Get("id_token_hint"),
+		ClientID:              q.Get("client_id"),
+		PostLogoutRedirectURI: q.Get("post_logout_redirect_uri"),
+		State:                 q.Get("state"),
+	}, nil
 }

@@ -13,6 +13,11 @@ func (morfo *Morfo) ConsentStatusHandler(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 
+	if !useAllowedMethods(r, w, http.MethodGet) {
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
 	user, err := morfo.providers.User(r)
 
 	if err != nil {

@@ -38,8 +38,7 @@ func (morfo *Morfo) TokenHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
+	if !useAllowedMethods(r, w, http.MethodPost) {
 		renderJSON(w, http.StatusMethodNotAllowed, tokenErrorResponse{ErrorInvalidRequest.Error()})
 		return
 	}

@@ -2,14 +2,21 @@ package morfo
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 )
 
 func (morfo *Morfo) CompleteAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", http.MethodPost)
-		morfo.handlers.Error(w, r, LocalError{Description: "POST is required", Status: http.StatusMethodNotAllowed})
+	if !useAllowedMethods(r, w, http.MethodPost) {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("unsupported method"),
+			message: fmt.Sprintf("unsupported method: %s", r.Method),
+			public: &LocalError{
+				Description: "Method not allowed",
+				Status:      http.StatusMethodNotAllowed,
+			},
+		})
 		return
 	}
 

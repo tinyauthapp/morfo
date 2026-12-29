@@ -37,6 +37,18 @@ type AuthorizeScreenHandlerParams struct {
 }
 
 func (morfo *Morfo) BeginAuthorizationHandler(w http.ResponseWriter, r *http.Request) {
+	if !useAllowedMethods(r, w, http.MethodPost, http.MethodGet) {
+		morfo.authorizeError(w, r, authorizeErrorParams{
+			err:     errors.New("invalid method"),
+			message: fmt.Sprintf("invalid method: %s", r.Method),
+			public: &LocalError{
+				Description: "The authorization request is invalid.",
+				Status:      http.StatusBadRequest,
+			},
+		})
+		return
+	}
+
 	req, err := resolveAuthorizeRequest(r)
 
 	if err != nil {
